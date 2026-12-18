@@ -30,7 +30,7 @@ func (l *lowering) scalar(f frame, inst ssa.Instruction, path string) (term, err
 	case *ssa.Convert:
 		return l.conversion(f, node, path)
 	case *ssa.MakeInterface:
-		return f.readerInterface(node.X)
+		return f.boxInterface(node)
 	case *ssa.ChangeInterface:
 		return f.readerInterface(node.X)
 	case *ssa.ChangeType:
@@ -200,6 +200,13 @@ func bounded(code string, bits int) string {
 func signedBounds(bits int) (string, string) {
 	magnitude := uint64(1) << (bits - 1)
 	return app("-", strconv.FormatUint(magnitude, 10)), strconv.FormatUint(magnitude-1, 10)
+}
+
+func (f frame) boxInterface(node *ssa.MakeInterface) (term, error) {
+	if boxesTypedNilError(node) {
+		return term{code: "true", sort: failure}, nil
+	}
+	return f.readerInterface(node.X)
 }
 
 func (f frame) readerInterface(input ssa.Value) (term, error) {

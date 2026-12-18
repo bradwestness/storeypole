@@ -18,7 +18,7 @@ Pair `<name>.go.v.md` with `<name>.go`. `Behavior` binds each declared function 
 | Exported named enum | Defined signed integer type with distinct named constants |
 | Exported named record | Defined Go struct with supported scalar and nested record fields |
 
-Use `(T, error)` for a scalar or record plus a trailing error. In postconditions, `result` names the first return value and `err` names the trailing error. An error example uses `nil` or `non_nil`. A record returned with an error must satisfy its invariants on success. A parameter such as `c: mut Counter` binds a non-nil `*Counter` and makes `old(c.Field)` available in postconditions. The verifier checks aliasing among mutable parameters. Counterexamples report aliases when they affect the result.
+Use `(T, error)` for a scalar or record plus a trailing error. In postconditions, `result` names the first return value and `err` names the trailing error. An error example uses `nil` or `non_nil`. A typed nil pointer boxed as an error is `non_nil`. A record returned with an error must satisfy its invariants on success. A parameter such as `c: mut Counter` binds a non-nil `*Counter` and makes `old(c.Field)` available in postconditions. The verifier checks aliasing among mutable parameters. Counterexamples report aliases when they affect the result.
 
 ## Policies and dependencies
 

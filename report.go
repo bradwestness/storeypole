@@ -78,7 +78,7 @@ func moduleVersion() string {
 			}
 		}
 	}
-	return "0.1.1-dev"
+	return "0.1.2-dev"
 }
 
 func (r *Report) fail(d Diagnostic) {
