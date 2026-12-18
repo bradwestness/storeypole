@@ -1,0 +1,46 @@
+name: Publish Wiki
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/**'
+      - '.github/workflows/publish-wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Sync docs to the GitHub Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          wiki_dir="${RUNNER_TEMP}/storeypole-wiki"
+          auth='credential.helper=!gh auth git-credential'
+          git -c "$auth" clone "https://github.com/${GITHUB_REPOSITORY}.wiki.git" "$wiki_dir"
+          test -s docs/Home.md
+          rsync -a --delete --exclude='/.git/' docs/ "$wiki_dir/"
+          git -C "$wiki_dir" add --all
+          if git -C "$wiki_dir" diff --cached --quiet; then
+            echo 'Wiki is up to date.'
+            exit 0
+          fi
+          git -C "$wiki_dir" -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "docs: sync wiki from ${GITHUB_SHA}"
+          git -C "$wiki_dir" -c "$auth" push origin HEAD
