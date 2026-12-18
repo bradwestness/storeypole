@@ -1,3 +1,5 @@
+[![Storeypole Logo](https://raw.githubusercontent.com/bradwestness/storeypole/main/assets/icon.png)](https://storeypole.westness.cc/)
+
 # Storeypole
 
 [Project site](https://storeypole.westness.cc/) · [Wiki](https://github.com/bradwestness/storeypole/wiki)
