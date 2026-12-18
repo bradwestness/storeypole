@@ -52,9 +52,9 @@ func TestGenerateRejectsUnsupportedAndMalformedSpecs(t *testing.T) {
 		input string
 		want  string
 	}{
-		{"capabilities", strings.Replace(spec, "## Behavior", "## Permissions\n- Only: `http`\n\n## Behavior", 1), "line 4: unsupported permission directive"},
+		{"capabilities", strings.Replace(spec, "## Behavior", "## Permissions\n- Only: `telepathy`\n\n## Behavior", 1), "line 4: unrecognized permission directive"},
 		{"contract", strings.Replace(spec, "| value", "- Given `result == false`\n| value", 1), "line 7: unknown name or invalid operand"},
-		{"column order", strings.Replace(spec, "| value | ready", "| ready | value", 1), "line 7: expected example columns"},
+		{"unknown column", strings.Replace(spec, "| value | ready", "| extra | value", 1), "line 7: expected example columns"},
 		{"bad separator", strings.Replace(spec, "| --- | --- | --- |", "| --- | foo | --- |", 1), "line 8: invalid example table separator"},
 		{"bad width", strings.Replace(spec, "| +0008 | true | true |", "| +0008 | true |", 1), "line 9: expected an example with 3 cells"},
 		{"overflow", strings.Replace(spec, "+0008", "2147483648", 1), "line 9: invalid int32 example value"},

@@ -2,10 +2,13 @@ package storeypole
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
-var caseBinding = regexp.MustCompile("^- `([A-Za-z_][A-Za-z0-9_]*)`: `([^`]+)`$")
+var caseBinding = regexp.MustCompile("^- `([A-Za-z_][A-Za-z0-9_]*)`:(?: `([^`]+)`)?$")
 
 func (d *document) scalarCase(fn function, names, types []string) (example, error) {
 	label := strings.TrimSpace(strings.TrimPrefix(d.peek(), "#### Case:"))
@@ -22,23 +25,17 @@ func (d *document) scalarCase(fn function, names, types []string) (example, erro
 	for strings.HasPrefix(d.peek(), "-") {
 		binding := caseBinding.FindStringSubmatch(d.peek())
 		if binding == nil {
-			return example{}, d.errorf("expected an inline scalar case binding, got %q", d.peek())
+			return example{}, d.errorf("expected a scalar case binding, got %q", d.peek())
 		}
 		i, known := columns[binding[1]]
 		if !known || row.values[i] != "" {
 			return example{}, d.errorf("unknown or duplicate case binding %q", binding[1])
 		}
-		cell := binding[2]
-		row.raw[i] = cell
-		if value, ok := fn.constants[cell]; ok {
-			cell = value.normalized
+		value, raw, err := d.caseValue(fn, types[i], binding[2], i < len(fn.params))
+		if err != nil {
+			return example{}, err
 		}
-		value, ok := goLiteral(cell, types[i])
-		if !ok || (i < len(fn.params) && cell == "non_nil") {
-			return example{}, d.errorf("invalid %s example value %q for %s", types[i], cell, binding[1])
-		}
-		row.values[i] = value
-		d.next++
+		row.values[i], row.raw[i] = value, raw
 		d.skipBlank()
 	}
 	for i, cell := range row.values {
@@ -47,4 +44,36 @@ func (d *document) scalarCase(fn function, names, types []string) (example, erro
 		}
 	}
 	return row, nil
+}
+
+func (d *document) caseValue(fn function, typ, cell string, input bool) (string, string, error) {
+	if cell == "" {
+		if typ != "string" && typ != "[]byte" {
+			return "", "", d.errorf("fenced case fixture requires a string or bytes binding")
+		}
+		d.next++
+		d.skipBlank()
+		marker, _ := syntax.OpenFence(strings.TrimSpace(d.peek()))
+		if marker == "" {
+			return "", "", d.errorf("expected a fenced case fixture")
+		}
+		end := syntax.FenceEnd(d.lines, d.next+1, marker)
+		if end < 0 {
+			return "", "", d.errorf("unclosed fenced case fixture")
+		}
+		raw := strings.Join(d.lines[d.next+1:end], "\n")
+		d.next = end + 1
+		if typ == "[]byte" {
+			return bytesGoLiteral(raw), raw, nil
+		}
+		return strconv.Quote(raw), raw, nil
+	}
+	raw := cell
+	cell = exampleConstant(cell, typ, fn.constants)
+	if input && cell == "non_nil" {
+		return "", "", d.errorf("invalid %s example value %q", typ, cell)
+	}
+	value, err := d.exampleLiteral(cell, typ)
+	d.next++
+	return value, raw, err
 }

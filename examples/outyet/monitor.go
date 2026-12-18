@@ -15,7 +15,7 @@ type monitor struct {
 func (m *monitor) poll(ctx context.Context, client *http.Client, probe *http.Request, ticks <-chan time.Time) {
 	for ctx.Err() == nil && !m.published.Load() {
 		if response, err := client.Do(probe.Clone(ctx)); err == nil {
-			response.Body.Close()
+			_ = response.Body.Close()
 			if Observe(m.published.Load(), int32(response.StatusCode)) {
 				m.published.Store(true)
 				return
@@ -38,10 +38,10 @@ func (m *monitor) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if m.published.Load() {
-			fmt.Fprintln(w, "Published.")
+			_, _ = fmt.Fprintln(w, "Published.")
 			return
 		}
-		fmt.Fprintln(w, "Pending.")
+		_, _ = fmt.Fprintln(w, "Pending.")
 	})
 	return mux
 }

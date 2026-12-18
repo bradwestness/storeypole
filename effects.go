@@ -50,14 +50,24 @@ type effectError struct {
 	err error
 }
 
-func effects(fn, root *ssa.Function, allowAlloc bool, seen map[*ssa.Function]bool) *effectError {
-	if seen[fn] {
+type effectAnalysis struct {
+	caps    capabilitySet
+	entries map[*ssa.Function]entry
+	links   goLinks
+	seen    map[*ssa.Function]bool
+}
+
+func (a effectAnalysis) function(fn *ssa.Function, source string) *effectError {
+	if a.seen[fn] {
 		return nil
 	}
-	seen[fn] = true
+	a.seen[fn] = true
+	if own, ok := a.entries[fn]; ok {
+		source = own.spec
+	}
 	for _, block := range fn.Blocks {
 		for _, instruction := range block.Instrs {
-			if err := instructionEffect(instruction, root, allowAlloc, seen); err != nil {
+			if err := a.instruction(instruction, fn, source); err != nil {
 				if !err.pos.IsValid() {
 					err.pos = fn.Pos()
 				}
@@ -68,36 +78,110 @@ func effects(fn, root *ssa.Function, allowAlloc bool, seen map[*ssa.Function]boo
 	return nil
 }
 
-func instructionEffect(inst ssa.Instruction, root *ssa.Function, allowAlloc bool, seen map[*ssa.Function]bool) *effectError {
-	for _, operand := range inst.Operands(nil) {
-		if operand != nil {
-			if global, ok := (*operand).(*ssa.Global); ok {
-				return &effectError{inst.Pos(), fmt.Errorf("mutable global %s is outside the proof boundary", global.Name())}
-			}
-		}
+func (a effectAnalysis) instruction(inst ssa.Instruction, fn *ssa.Function, source string) *effectError {
+	if d := a.globalEffect(inst); d != nil {
+		return d
 	}
 	switch node := inst.(type) {
 	case *ssa.Call:
-		callee := node.Common().StaticCallee()
-		if isErrorNew(node.Common()) && allowAlloc {
-			return nil
+		return a.call(node, fn, source)
+	case *ssa.Index, *ssa.IndexAddr, *ssa.Field, *ssa.FieldAddr, *ssa.Store:
+		// Unsupported index types are rejected by symbolic lowering.
+	case *ssa.Alloc:
+		if node.Heap {
+			return &effectError{node.Pos(), fmt.Errorf("unsupported Go heap allocation")}
 		}
-		if callee == nil {
-			return &effectError{inst.Pos(), fmt.Errorf("dynamic or built-in call %s is unsupported", node.Common().Description())}
-		}
-		if callee.Pkg != root.Pkg || len(callee.Blocks) == 0 || len(callee.FreeVars) != 0 {
-			return &effectError{inst.Pos(), fmt.Errorf("call to %s has an unmodeled effect or requires a permission", callee)}
-		}
-		return effects(callee, root, allowAlloc, seen)
+	case *ssa.Convert:
+		return a.conversionEffect(node)
+	case *ssa.MakeInterface:
+		return readerInterfaceEffect(node.X, node.Pos())
+	case *ssa.ChangeInterface:
+		return readerInterfaceEffect(node.X, node.Pos())
 	case *ssa.UnOp:
-		if node.Op != token.NOT && node.Op != token.SUB {
-			return &effectError{inst.Pos(), fmt.Errorf("operation %s can read memory or has unsupported effects", node.Op)}
-		}
-	case *ssa.If, *ssa.Jump, *ssa.Return, *ssa.Phi, *ssa.BinOp, *ssa.Convert, *ssa.ChangeType, *ssa.Extract:
+		return unaryEffect(node)
+	case *ssa.If, *ssa.Jump, *ssa.Return, *ssa.Phi, *ssa.BinOp, *ssa.ChangeType, *ssa.Extract:
 	default:
 		return &effectError{inst.Pos(), fmt.Errorf("SSA instruction %T has unsupported effects or semantics", inst)}
 	}
 	return nil
+}
+
+func (a effectAnalysis) globalEffect(inst ssa.Instruction) *effectError {
+	if load, ok := inst.(*ssa.UnOp); ok && load.Op == token.MUL && isStdout(load.X) {
+		if a.caps&capIO == 0 {
+			return &effectError{inst.Pos(), fmt.Errorf("os.Stdout requires io permission")}
+		}
+		return nil
+	}
+	for _, operand := range inst.Operands(nil) {
+		if operand == nil {
+			continue
+		}
+		if global, ok := (*operand).(*ssa.Global); ok {
+			return &effectError{inst.Pos(), fmt.Errorf("mutable global %s is outside the proof boundary", global.Name())}
+		}
+	}
+	return nil
+}
+
+func (a effectAnalysis) conversionEffect(node *ssa.Convert) *effectError {
+	from, _ := scalarType(node.X.Type())
+	to, _ := scalarType(node.Type())
+	if isByteSequence(from) && isByteSequence(to) && from != to && a.caps&capAlloc == 0 {
+		return &effectError{node.Pos(), fmt.Errorf("string and bytes conversion requires alloc permission")}
+	}
+	return nil
+}
+
+func unaryEffect(node *ssa.UnOp) *effectError {
+	switch node.Op {
+	case token.NOT, token.SUB, token.XOR:
+		return nil
+	case token.MUL:
+		if isStdout(node.X) {
+			return nil
+		}
+		switch input := node.X.(type) {
+		case *ssa.Alloc, *ssa.FieldAddr, *ssa.Parameter:
+			return nil
+		case *ssa.IndexAddr:
+			if isByteSlice(input.X.Type()) {
+				return nil
+			}
+		}
+	}
+	return &effectError{node.Pos(), fmt.Errorf("operation %s can read memory or has unsupported effects", node.Op)}
+}
+
+func (a effectAnalysis) call(node *ssa.Call, current *ssa.Function, source string) *effectError {
+	call := node.Common()
+	if goStringPrimitive(call) != "" || (isErrorNew(call) && a.caps&capAlloc != 0) {
+		return nil
+	}
+	if host := goHostPrimitive(call); host.kind != "" {
+		if host.cap&^a.caps != 0 {
+			return &effectError{node.Pos(), fmt.Errorf("call to %s requires %s permission", call.StaticCallee(), host.cap)}
+		}
+		return nil
+	}
+	callee := call.StaticCallee()
+	if callee == nil {
+		return &effectError{node.Pos(), fmt.Errorf("dynamic or built-in call %s is unsupported", call.Description())}
+	}
+	if callee.Pkg != current.Pkg {
+		if target, ok := a.links.resolve(source, callee); ok {
+			callee = target.impl
+		}
+	}
+	if (callee.Pkg != current.Pkg && !hasImplementation(a.entries, callee)) || len(callee.Blocks) == 0 || len(callee.FreeVars) != 0 {
+		return &effectError{node.Pos(), fmt.Errorf("call to %s has an unmodeled effect or requires a permission", callee)}
+	}
+	if target, ok := a.entries[callee]; ok {
+		if excess := target.caps &^ a.caps; excess != 0 {
+			return &effectError{node.Pos(), fmt.Errorf("call to %s widens the caller's permissions by allowing %s", target.name, excess)}
+		}
+	}
+	return a.function(callee, source)
 }
 
 func isErrorNew(call *ssa.CallCommon) bool {
@@ -107,4 +191,16 @@ func isErrorNew(call *ssa.CallCommon) bool {
 	}
 	literal, ok := call.Args[0].(*ssa.Const)
 	return ok && literal.Value != nil && literal.Value.Kind() == constant.String
+}
+
+func hasImplementation(entries map[*ssa.Function]entry, fn *ssa.Function) bool {
+	_, verified := entries[fn]
+	return verified
+}
+
+func readerInterfaceEffect(input ssa.Value, position token.Pos) *effectError {
+	if httpReaderType(input.Type()) {
+		return nil
+	}
+	return &effectError{position, fmt.Errorf("unsupported Go interface conversion")}
 }

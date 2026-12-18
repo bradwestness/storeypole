@@ -1,5 +1,11 @@
 package storeypole
 
+import "runtime/debug"
+
+const goProfileID = "verifiedmark-go/0.1"
+
+var toolVersion = moduleVersion()
+
 // Report is the VerifiedMark v0.2 machine-readable result for the supported Go checks.
 type Report struct {
 	SchemaVersion string         `json:"schema_version"`
@@ -21,9 +27,12 @@ type ToolIdentity struct {
 
 // Summary counts completed work in the current invocation.
 type Summary struct {
-	Specs    int `json:"specs_checked"`
-	Proofs   int `json:"proofs_proved"`
-	Examples int `json:"examples_checked"`
+	Specs         int `json:"specs_checked"`
+	Proofs        int `json:"proofs_proved"`
+	StateMachines int `json:"state_machines_verified,omitempty"`
+	FuzzRuns      int `json:"fuzz_runs,omitempty"`
+	Simulations   int `json:"simulations_run,omitempty"`
+	Examples      int `json:"examples_checked"`
 }
 
 // Diagnostic identifies a failed verification stage and its source location.
@@ -40,20 +49,36 @@ type Diagnostic struct {
 
 // Witness decodes a satisfiable proof query into Go-level scalar values.
 type Witness struct {
-	Kind   string         `json:"kind"`
-	Seed   *uint64        `json:"seed,omitempty"`
-	Inputs map[string]any `json:"inputs"`
-	Expect any            `json:"expected,omitempty"`
-	Actual any            `json:"actual,omitempty"`
+	Kind    string            `json:"kind"`
+	Seed    *uint64           `json:"seed,omitempty"`
+	Aliases map[string]string `json:"aliases,omitempty"`
+	Inputs  map[string]any    `json:"inputs"`
+	Expect  any               `json:"expected,omitempty"`
+	Actual  any               `json:"actual,omitempty"`
 }
 
 func newReport() Report {
 	return Report{
-		SchemaVersion: "verifiedmark-report/0.2", Profile: "verifiedmark-go/0.2",
-		Tool: ToolIdentity{Name: "storeypole", Version: "0.1.0-dev"}, Passed: true,
+		SchemaVersion: "verifiedmark-report/0.2", Profile: goProfileID,
+		Tool: ToolIdentity{Name: "storeypole", Version: toolVersion}, Passed: true,
 		Stage: "ok", Message: "Supported Go profile checks passed.",
 		Diagnostics: []Diagnostic{}, Extensions: map[string]any{"partial_conformance": true},
 	}
+}
+
+func moduleVersion() string {
+	const modulePath = "github.com/bradwestness/storeypole"
+	if build, ok := debug.ReadBuildInfo(); ok {
+		if build.Main.Path == modulePath && build.Main.Version != "(devel)" && build.Main.Version != "" {
+			return build.Main.Version
+		}
+		for _, dep := range build.Deps {
+			if dep.Path == modulePath && dep.Replace == nil && dep.Version != "" {
+				return dep.Version
+			}
+		}
+	}
+	return "0.1.0-dev"
 }
 
 func (r *Report) fail(d Diagnostic) {

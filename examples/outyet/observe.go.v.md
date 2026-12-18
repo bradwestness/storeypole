@@ -27,3 +27,9 @@ HTTP 200 confirms publication. Other statuses leave the previous decision in pla
 - `published`: `true`
 - `status`: `200`
 - `returns`: `true`
+
+#### Scenario: publication survives subsequent errors
+- When `Observe(false, 200)`
+- Then `returns == true`
+- When `Observe(true, 503)`
+- Then `returns == true`

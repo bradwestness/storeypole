@@ -21,4 +21,4 @@ Pair `<name>.go.v.md` with `<name>.go` in the same Go package. Under `## Behavio
 | true | 404 | true |
 ```
 
-`generate` turns the examples into Go tests. `verify` analyzes reachable calls and sends supported proof obligations to Z3. The [draft Go profile](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) defines the accepted types, permissions, and expressions.
+`generate` turns the examples into Go tests. `verify` checks paired Go files and their reachable calls and sends supported proof obligations to Z3. The [draft Go profile](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) defines the accepted types, permissions, and expressions.

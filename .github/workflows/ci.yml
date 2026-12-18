@@ -31,8 +31,10 @@ jobs:
             printf '%s\n' "$unformatted"
             exit 1
           fi
-      - name: Cyclomatic complexity
-        run: go run github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0 -ignore '_storeypole_test\.go$' -over 15 .
+      - name: Lint Go
+        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+        with:
+          version: v2.16.0
       - run: go vet ./...
       - run: go test -race ./...
       - run: go tool storeypole generate -check examples/refund/refund.go.v.md

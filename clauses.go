@@ -1,15 +1,10 @@
 package storeypole
 
 import (
-	"regexp"
+	"strconv"
 	"strings"
-)
 
-var (
-	clausePattern   = regexp.MustCompile("^- (Given|Returns) `([^`]+)`$")
-	whenPattern     = regexp.MustCompile("^- When `([^`]+)`, returns `([^`]+)`$")
-	paramPattern    = regexp.MustCompile("^- Param `([A-Za-z_][A-Za-z0-9_]*)`: .+$")
-	constantPattern = regexp.MustCompile("^- `([A-Za-z_][A-Za-z0-9_]*) = ([^`]+)`$")
+	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
 type contract struct {
@@ -25,42 +20,71 @@ type specConstant struct {
 	line       int
 }
 
-func (d *document) policy() (string, map[string]specConstant, error) {
-	capability := ""
+type overflowMode string
+
+const (
+	checkedOverflow   overflowMode = "checked"
+	bitVectorOverflow overflowMode = "bv"
+)
+
+type goPolicy struct {
+	permissions      PermissionAST
+	line             int
+	overflow         overflowMode
+	limitsLine       int
+	instructions     int
+	instructionsLine int
+}
+
+func (p goPolicy) arithmetic() overflowMode {
+	if p.overflow == "" {
+		return checkedOverflow
+	}
+	return p.overflow
+}
+
+func (d *document) policy() (goPolicy, map[string]specConstant, error) {
+	policy := goPolicy{permissions: emptyPermissions()}
 	seen := make(map[string]bool)
 	constants := make(map[string]specConstant)
 	for d.peek() == "## Permissions" || d.peek() == "## Limits" || d.peek() == "## Constants" {
 		section := d.peek()
 		if seen[section] {
-			return "", nil, d.errorf("duplicate section %s", section)
+			return policy, nil, d.errorf("duplicate section %s", section)
 		}
 		seen[section] = true
 		d.next++
 		d.skipBlank()
+		var err error
 		switch section {
 		case "## Constants":
-			if err := d.readConstants(constants); err != nil {
-				return "", nil, err
-			}
-			continue
+			err = d.readConstants(constants)
 		case "## Permissions":
-			switch d.peek() {
-			case "- Only: `pure`":
-				capability = "pure"
-			case "- Only: `alloc`":
-				capability = "alloc"
-			default:
-				return "", nil, d.errorf("unsupported permission directive %q", d.peek())
-			}
+			err = d.readPermissions(&policy)
 		case "## Limits":
-			if d.peek() != "- Overflow: checked" {
-				return "", nil, d.errorf("default overflow mode is checked; unsupported limits directive %q", d.peek())
-			}
+			err = d.readGoLimits(&policy)
+		}
+		if err != nil {
+			return policy, nil, err
+		}
+	}
+	return policy, constants, nil
+}
+
+func (d *document) readPermissions(policy *goPolicy) error {
+	policy.line = d.next + 1
+	if !strings.HasPrefix(d.peek(), "- ") {
+		return d.errorf("expected a permission directive")
+	}
+	for strings.HasPrefix(d.peek(), "- ") {
+		line := syntax.Line{Text: d.peek(), Number: d.next + 1}
+		if err := syntax.ReadPermission((*syntax.PermissionAST)(&policy.permissions), line); err != nil {
+			return err
 		}
 		d.next++
 		d.skipBlank()
 	}
-	return capability, constants, nil
+	return nil
 }
 
 func (d *document) readConstants(constants map[string]specConstant) error {
@@ -68,7 +92,7 @@ func (d *document) readConstants(constants map[string]specConstant) error {
 		return d.errorf("expected a constant declaration")
 	}
 	for strings.HasPrefix(d.peek(), "-") {
-		match := constantPattern.FindStringSubmatch(d.peek())
+		match := syntax.MatchConstant(d.peek())
 		if match == nil || reservedSpecName(match[1]) || constants[match[1]].line != 0 {
 			return d.errorf("invalid or duplicate constant declaration %q", d.peek())
 		}
@@ -87,7 +111,16 @@ func scalarConstant(value string) (string, bool) {
 	if value == "true" || value == "false" {
 		return value, true
 	}
-	return goLiteral(value, "int64")
+	if strings.HasPrefix(value, "\"") || strings.HasPrefix(value, "'") {
+		return goLiteral(value, "string")
+	}
+	if integer, ok := goLiteral(value, "int64"); ok {
+		return integer, true
+	}
+	if decimal, ok := parseFloatLiteral(value); ok && strings.ContainsAny(value, ".eE") {
+		return strconv.FormatFloat(decimal, 'g', -1, 64), true
+	}
+	return "", false
 }
 
 func reservedSpecName(name string) bool {
@@ -107,20 +140,19 @@ func (d *document) contracts(fn function) ([]contract, error) {
 	}
 	for strings.HasPrefix(d.peek(), "- ") {
 		line := d.peek()
-		switch {
-		case clausePattern.MatchString(line):
-			fields := clausePattern.FindStringSubmatch(line)
+		if fields := syntax.MatchClause(line); fields != nil {
 			contracts = append(contracts, contract{line: d.next + 1, given: fields[1] == "Given", expr: fields[2]})
-		case whenPattern.MatchString(line):
-			fields := whenPattern.FindStringSubmatch(line)
+		} else if fields := syntax.MatchWhen(line); fields != nil {
 			contracts = append(contracts, contract{line: d.next + 1, guard: fields[1], expr: fields[2]})
-		case paramPattern.MatchString(line):
-			name := paramPattern.FindStringSubmatch(line)[1]
+		} else if fields := syntax.MatchParamDoc(line); fields != nil {
+			name := fields[1]
 			if !params[name] {
 				return nil, d.errorf("documentation names unknown or duplicate parameter %q", name)
 			}
+			_, description, _ := strings.Cut(line, ":")
+			fn.parameterDocs[name] = strings.TrimSpace(description)
 			delete(params, name)
-		default:
+		} else {
 			return nil, d.errorf("unsupported or malformed behavior clause %q", line)
 		}
 		d.next++

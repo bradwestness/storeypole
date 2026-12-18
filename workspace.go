@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,19 +14,24 @@ import (
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
-	"golang.org/x/tools/go/ssa/ssautil"
 )
 
 type specFile struct {
-	path string
-	spec specification
+	maxInstructions int
+	path            string
+	spec            specification
+	caps            capabilitySet
+	overflow        overflowMode
+	bindings        []bindingDecl
 }
 
 type entry struct {
+	maxInstructions int
+	native          bool
 	function
-	spec       string
-	allowAlloc bool
-	impl       *ssa.Function
+	spec string
+	caps capabilitySet
+	impl *ssa.Function
 }
 
 func (e entry) diagnostic(stage string, line int, message string) Diagnostic {
@@ -44,47 +50,46 @@ func display(path string) string {
 func findSpecs(paths []string) ([]string, error) {
 	seen := make(map[string]bool)
 	for _, path := range paths {
-		path = filepath.FromSlash(path)
-		path = strings.TrimSuffix(path, string(filepath.Separator)+"...")
-		if path == "..." {
-			path = "."
-		}
-		absolute, err := filepath.Abs(path)
-		if err != nil {
+		if err := collectSpecs(path, seen); err != nil {
 			return nil, err
-		}
-		info, err := os.Stat(absolute)
-		if err != nil {
-			return nil, err
-		}
-		if info.IsDir() {
-			if err := walkSpecs(absolute, seen); err != nil {
-				return nil, err
-			}
-			continue
-		}
-		if !isSpec(info.Name()) {
-			return nil, fmt.Errorf("%s: expected a .go.v.md spec or directory", display(absolute))
-		}
-		peers, err := filepath.Glob(filepath.Join(filepath.Dir(absolute), "*.go.v.md"))
-		if err != nil {
-			return nil, err
-		}
-		for _, peer := range peers {
-			if isSpec(filepath.Base(peer)) {
-				seen[peer] = true
-			}
 		}
 	}
-	result := make([]string, 0, len(seen))
-	for path := range seen {
-		result = append(result, path)
-	}
-	slices.Sort(result)
-	if len(result) == 0 {
+	if len(seen) == 0 {
 		return nil, fmt.Errorf("no .go.v.md specs found")
 	}
-	return result, nil
+	return slices.Sorted(maps.Keys(seen)), nil
+}
+
+func collectSpecs(path string, seen map[string]bool) error {
+	path = filepath.FromSlash(path)
+	path = strings.TrimSuffix(path, string(filepath.Separator)+"...")
+	if path == "..." {
+		path = "."
+	}
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(absolute)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		return walkSpecs(absolute, seen)
+	}
+	if !isSpec(info.Name()) {
+		return fmt.Errorf("%s: expected a .go.v.md spec or directory", display(absolute))
+	}
+	peers, err := filepath.Glob(filepath.Join(filepath.Dir(absolute), "*.go.v.md"))
+	if err != nil {
+		return err
+	}
+	for _, peer := range peers {
+		if isSpec(filepath.Base(peer)) {
+			seen[peer] = true
+		}
+	}
+	return nil
 }
 
 func walkSpecs(dir string, seen map[string]bool) error {
@@ -104,12 +109,12 @@ func walkSpecs(dir string, seen map[string]bool) error {
 }
 
 func isSpec(name string) bool {
-	return !strings.HasPrefix(name, ".") && strings.HasSuffix(name, ".go.v.md")
+	return !strings.HasPrefix(name, ".") && !isManifest(name) && strings.HasSuffix(name, ".go.v.md")
 }
 
-func loadPackage(ctx context.Context, dir string) (*packages.Package, *ssa.Package, error) {
+func loadPackage(ctx context.Context, dir string, fset *token.FileSet) (*packages.Package, *ssa.Package, error) {
 	pkgs, err := packages.Load(&packages.Config{
-		Mode: packages.LoadSyntax | packages.NeedModule, Dir: dir, Context: ctx,
+		Mode: packages.LoadSyntax | packages.NeedModule, Dir: dir, Context: ctx, Fset: fset,
 	}, ".")
 	if err != nil {
 		return nil, nil, err
@@ -117,48 +122,52 @@ func loadPackage(ctx context.Context, dir string) (*packages.Package, *ssa.Packa
 	if len(pkgs) != 1 {
 		return nil, nil, fmt.Errorf("expected one Go package in %s", display(dir))
 	}
-	pkg := pkgs[0]
-	if len(pkg.Errors) != 0 {
-		return nil, nil, pkg.Errors[0]
-	}
-	if pkg.Types == nil || pkg.IllTyped {
-		return nil, nil, fmt.Errorf("unable to type-check package %s", pkg.PkgPath)
-	}
-	prog, ir := ssautil.Packages(pkgs, 0)
-	if ir[0] == nil {
-		return nil, nil, fmt.Errorf("unable to build SSA for package %s", pkg.PkgPath)
-	}
-	prog.Build()
-	return pkg, ir[0], nil
+	return createSSA(pkgs[0])
 }
 
-func bind(pkg *packages.Package, ir *ssa.Package, specs []specFile) ([]entry, *Diagnostic) {
-	var bound []entry
-	seen := make(map[string]bool)
+func packageEntries(ir *ssa.Package, specs []specFile, records map[string]*recordDefinition) ([]entry, map[*ssa.Function]entry) {
+	var entries []entry
+	active := make(map[*ssa.Function]entry)
+	enums := packageEnums(ir.Pkg)
 	for _, file := range specs {
-		for _, fn := range file.spec.functions {
-			e := entry{function: fn, spec: file.path, allowAlloc: file.spec.capability == "alloc", impl: ir.Func(fn.name)}
-			if err := bindingError(e, pkg, seen); err != nil {
-				d := e.diagnostic("export", fn.line, err.Error())
-				return nil, &d
+		for i, fn := range file.spec.functions {
+			fn.enums, fn.records = enums, records
+			if i == 0 {
+				fn.workloads.sequences = append(slices.Clone(fn.workloads.sequences), file.spec.sequences...)
+				fn.workloads.machines = append(slices.Clone(fn.workloads.machines), file.spec.machines...)
 			}
-			seen[fn.name] = true
-			bound = append(bound, e)
+			e := entry{maxInstructions: file.maxInstructions, native: file.spec.kind == "tests", function: fn, spec: file.path, caps: file.caps, impl: implementationFunction(ir, fn)}
+			entries = append(entries, e)
+			if e.impl != nil {
+				active[e.impl] = e
+			}
 		}
+	}
+	return entries, active
+}
+
+func checkExports(pkg *packages.Package, entries []entry) *Diagnostic {
+	seen := make(map[string]bool)
+	for _, e := range entries {
+		if err := bindingError(e, pkg, seen); err != nil {
+			d := e.diagnostic("export", e.line, err.Error())
+			return &d
+		}
+		seen[e.name] = true
 	}
 	for _, name := range pkg.Types.Scope().Names() {
 		if object, ok := pkg.Types.Scope().Lookup(name).(*types.Func); ok && object.Exported() && !seen[name] {
 			pos := pkg.Fset.PositionFor(object.Pos(), false)
-			return nil, &Diagnostic{Stage: "export", File: display(pos.Filename), Line: pos.Line,
+			return &Diagnostic{Stage: "export", File: display(pos.Filename), Line: pos.Line,
 				Target: name, Message: "exported package function is missing a specification"}
 		}
 	}
-	return bound, nil
+	return nil
 }
 
 func bindingError(e entry, pkg *packages.Package, seen map[string]bool) error {
-	if !token.IsExported(e.name) {
-		return fmt.Errorf("Go behavior %s must bind to an exported function", e.name)
+	if !e.native && !token.IsExported(e.method) {
+		return fmt.Errorf("behavior %s must bind to an exported Go function", e.name)
 	}
 	if seen[e.name] {
 		return fmt.Errorf("duplicate package binding for %s", e.name)
@@ -170,12 +179,23 @@ func bindingError(e entry, pkg *packages.Package, seen map[string]bool) error {
 	if filepath.Clean(position.Filename) != strings.TrimSuffix(e.spec, ".v.md") {
 		return fmt.Errorf("%s is declared in %s instead of its paired Go file", e.name, display(position.Filename))
 	}
+	return checkSignature(e, pkg.Types)
+}
+
+func checkSignature(e entry, pkg *types.Package) error {
 	sig := e.impl.Signature
-	if sig.Variadic() || sig.TypeParams().Len() != 0 || sig.Params().Len() != len(e.params) {
+	receiver := 0
+	if e.receiver != "" {
+		if sig.Recv() == nil || !matchesSpecType(pkg, sig.Recv().Type(), e.params[0].goType) {
+			return fmt.Errorf("receiver of %s does not match the declared type", e.name)
+		}
+		receiver = 1
+	}
+	if sig.Variadic() || sig.TypeParams().Len() != 0 || sig.Params().Len()+receiver != len(e.params) {
 		return fmt.Errorf("signature of %s does not match the declared fixed parameters", e.name)
 	}
-	for i, p := range e.params {
-		if !matches(sig.Params().At(i).Type(), p.goType) {
+	for i, p := range e.params[receiver:] {
+		if !matchesSpecType(pkg, sig.Params().At(i).Type(), p.goType) {
 			return fmt.Errorf("parameter %s is %s, expected %s", p.name, sig.Params().At(i).Type(), p.goType)
 		}
 	}
@@ -184,18 +204,40 @@ func bindingError(e entry, pkg *packages.Package, seen map[string]bool) error {
 		return fmt.Errorf("expected %d return values for %s", len(results), e.name)
 	}
 	for i, ty := range results {
-		if !matches(sig.Results().At(i).Type(), ty) {
+		if !matchesSpecType(pkg, sig.Results().At(i).Type(), ty) {
 			return fmt.Errorf("return value %d is %s, expected %s", i+1, sig.Results().At(i).Type(), ty)
 		}
+	}
+	if e.hasNamedTypes() {
+		return e.typedNamedCheck()
 	}
 	return nil
 }
 
+func matchesSpecType(pkg *types.Package, actual types.Type, want string) bool {
+	if name, pointer := strings.CutPrefix(want, "*"); pointer {
+		value, ok := actual.(*types.Pointer)
+		return ok && matchesSpecType(pkg, value.Elem(), name)
+	}
+	if namedGoType(want) {
+		object, ok := pkg.Scope().Lookup(want).(*types.TypeName)
+		return ok && types.Identical(actual, object.Type())
+	}
+	return matches(actual, want)
+}
+
 func matches(actual types.Type, want string) bool {
-	return types.Identical(actual, types.Universe.Lookup(want).Type())
+	if want == "[]byte" {
+		return types.Identical(actual, types.NewSlice(types.Typ[types.Byte]))
+	}
+	object := types.Universe.Lookup(want)
+	return object != nil && types.Identical(actual, object.Type())
 }
 
 func (fn function) resultTypes() []string {
+	if fn.surface == "unit" {
+		return nil
+	}
 	if fn.withError {
 		return []string{fn.result, "error"}
 	}

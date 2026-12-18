@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 	"go/token"
-	"maps"
+	"slices"
 	"strconv"
 )
 
@@ -18,115 +18,80 @@ func inputsFor(fn function) formalInputs {
 	var inputs formalInputs
 	for i, param := range fn.params {
 		name := "a" + strconv.Itoa(i)
-		value := specTerm(param.goType, name)
+		value := fn.specTerm(param.goType, name)
 		inputs.args = append(inputs.args, value)
-		inputs.names = append(inputs.names, symbol{name, value.sort})
-		switch param.goType {
-		case "int32":
-			inputs.domains = append(inputs.domains, bounded(name, 32))
-		case "int64":
-			inputs.domains = append(inputs.domains, bounded(name, 64))
-		}
+		inputs.add(value)
 	}
 	return inputs
 }
 
-func specTerm(ty, code string) term {
-	switch ty {
-	case "bool":
-		return term{code: code, sort: boolean}
-	case "error":
-		return term{code: code, sort: failure}
-	default:
-		return term{code: code, sort: integer}
-	}
-}
-
-func contractNames(fn function, args []term) map[string]term {
-	names := make(map[string]term, len(fn.constants)+len(args)+2)
-	for name, constant := range fn.constants {
-		value := constant.normalized
-		ty := "int64"
-		if value == "true" || value == "false" {
-			ty = "bool"
+func (inputs *formalInputs) add(value term) {
+	if value.record != nil {
+		for _, field := range value.fields {
+			inputs.add(field)
 		}
-		names[name] = specTerm(ty, integerCode(value))
+		return
 	}
-	for i, param := range fn.params {
-		names[param.name] = args[i]
+	inputs.names = append(inputs.names, symbol{value.code, value.sort})
+	if value.enum != nil {
+		inputs.domains = append(inputs.domains, value.enum.domain(value.code))
+	} else if isByteSequence(value.sort) {
+		inputs.domains = append(inputs.domains, stringDomain(value.code))
+	} else if value.sort == integer && value.bits > 0 {
+		inputs.domains = append(inputs.domains, bounded(value.code, value.bits))
 	}
-	return names
 }
 
-func validateContracts(fn function) error {
-	inputs := inputsFor(fn)
-	names := contractNames(fn, inputs.args)
-	var results []term
-	for _, ty := range fn.resultTypes() {
-		results = append(results, specTerm(ty, "placeholder"))
-	}
-	for _, item := range fn.contracts {
-		if _, err := compileContract(item, names, results); err != nil {
-			return fmt.Errorf("line %d: %w", item.line, err)
-		}
-	}
-	return nil
+type precondition struct {
+	predicateTerm
+	line int
 }
 
-func compileContract(item contract, names map[string]term, results []term) (string, error) {
-	if item.given {
-		return predicate(item.expr, names)
-	}
-	guard := "true"
-	if item.guard != "" {
-		var err error
-		guard, err = predicate(item.guard, names)
-		if err != nil {
-			return "", err
-		}
-	}
-	post := maps.Clone(names)
-	post["result"] = results[0]
-	if len(results) == 2 {
-		post["err"] = results[1]
-	}
-	claim, err := predicate(item.expr, post)
-	return app("=>", guard, claim), err
-}
-
-func preconditions(e entry, args []term) ([]string, error) {
-	names := contractNames(e.function, args)
-	var result []string
+func preconditions(e entry, args []term) ([]precondition, error) {
+	scope := contractScope{names: contractNames(e.function, args), overflow: e.overflow}
+	var result []precondition
 	for _, item := range e.contracts {
 		if item.given {
-			clause, err := predicate(item.expr, names)
+			clause, err := scope.predicate(item.expr)
 			if err != nil {
 				return nil, err
 			}
-			result = append(result, clause)
+			result = append(result, precondition{predicateTerm: clause, line: item.line})
 		}
 	}
 	return result, nil
 }
 
 type proof struct {
+	aliases aliasPlan
 	entry
-	inputs  formalInputs
-	domains string
-	givens  []string
-	returns []returned
-	safe    []obligation
-	solver  solver
-	proofs  int
+	inputs       formalInputs
+	domains      string
+	recordGivens []string
+	givens       []precondition
+	returns      []returned
+	safe         []obligation
+	solver       solver
+	proofs       int
+	instructions int
 }
 
 func newProof(e entry, l lowering, z3 string) (*proof, error) {
+	l.overflow = e.overflow
 	inputs := inputsFor(e.function)
+	var recordGivens []string
+	for _, arg := range inputs.args {
+		claims, err := recordConditions(arg)
+		if err != nil {
+			return nil, err
+		}
+		recordGivens = append(recordGivens, claims...)
+	}
 	givens, err := preconditions(e, inputs.args)
 	if err != nil {
 		return nil, err
 	}
-	returns, err := l.function(e.impl, inputs.args, "true")
+	returns, aliases, err := verificationPaths(e, inputs.args, &l)
 	if err != nil {
 		return nil, err
 	}
@@ -139,14 +104,26 @@ func newProof(e entry, l lowering, z3 string) (*proof, error) {
 	}
 	l.require("true", disjunction(paths...), e.impl.Pos(), "implementation must return on every reachable path")
 	return &proof{
-		entry: e, inputs: inputs, domains: conjunction(inputs.domains...), givens: givens, returns: returns, safe: l.safety,
-		solver: solver{path: z3, program: smtProgram(inputs.args, l.definitions)},
+		aliases: aliases, recordGivens: recordGivens, instructions: l.steps, entry: e, inputs: inputs, domains: conjunction(append(inputs.domains, l.environment...)...), givens: givens, returns: returns, safe: l.safety,
+		solver: solver{path: z3, program: smtProgram(append(flattenInputs(inputs.args), l.external...), l.definitions)},
 	}, nil
 }
 
 func (p *proof) verify(ctx context.Context) *Diagnostic {
-	assumptions := conjunction(p.domains, conjunction(p.givens...))
-	if len(p.givens) != 0 {
+	initial := conjunction(p.domains, conjunction(p.recordGivens...))
+	assumptions := initial
+	var known []string
+	for _, given := range p.givens {
+		if given.safe != "true" {
+			query := conjunction(assumptions, app("not", given.safe))
+			if d := p.disprove(ctx, query, "precondition expression is undefined", given.line, token.NoPos, nil); d != nil {
+				return d
+			}
+		}
+		known = append(known, given.claim)
+		assumptions = conjunction(initial, conjunction(known...))
+	}
+	if len(p.givens) != 0 || len(p.recordGivens) != 0 {
 		sat, _, err := p.solver.query(ctx, assumptions, nil, nil)
 		if err != nil {
 			return p.toolError(err)
@@ -166,13 +143,18 @@ func (p *proof) verify(ctx context.Context) *Diagnostic {
 }
 
 func (p *proof) postconditions(ctx context.Context, assumptions string) *Diagnostic {
-	names := contractNames(p.function, p.inputs.args)
+	scope := contractScope{names: contractNames(p.function, p.inputs.args), overflow: p.overflow}
 	for _, clause := range p.contracts {
 		if clause.given {
 			continue
 		}
 		for _, out := range p.returns {
-			claim, err := compileContract(clause, names, out.values)
+			values := slices.Clone(out.values)
+			if len(values) != 0 {
+				values[0].enum = p.enums[p.result]
+			}
+			scope.current = currentParameterValues(p.entry, out.memory)
+			claim, err := compileContract(clause, scope, values)
 			if err != nil {
 				d := p.diagnostic("proof", clause.line, err.Error())
 				return &d
@@ -187,7 +169,7 @@ func (p *proof) postconditions(ctx context.Context, assumptions string) *Diagnos
 }
 
 func (p *proof) disprove(ctx context.Context, condition, message string, line int, pos token.Pos, actual []term) *Diagnostic {
-	sat, values, err := p.solver.query(ctx, condition, p.inputs.names, actual)
+	sat, values, err := p.solver.query(ctx, condition, p.aliases.witness(p.inputs.names), actual)
 	if err != nil {
 		return p.toolError(err)
 	}
@@ -199,7 +181,7 @@ func (p *proof) disprove(ctx context.Context, condition, message string, line in
 	if position := p.impl.Prog.Fset.PositionFor(pos, false); position.IsValid() {
 		d.File, d.Line = display(position.Filename), position.Line
 	}
-	d.Witness = &Witness{Kind: "smt", Inputs: p.inputs.decode(values, p.params), Actual: values["actual0"]}
+	d.Witness = &Witness{Kind: "smt", Inputs: p.inputs.decode(values, p.params), Aliases: p.aliases.aliases(values, p.params), Actual: values["actual0"]}
 	if len(actual) == 2 {
 		d.Witness.Actual = map[string]any{"result": values["actual0"], "error": values["actual1"]}
 	}
@@ -214,7 +196,36 @@ func (p *proof) toolError(err error) *Diagnostic {
 func (inputs formalInputs) decode(values map[string]any, params []parameter) map[string]any {
 	result := make(map[string]any, len(params))
 	for i, param := range params {
-		result[param.name] = values[inputs.names[i].name]
+		result[param.name] = decodeTerm(inputs.args[i], values)
 	}
 	return result
+}
+
+func flattenInputs(values []term) []term {
+	var output []term
+	for _, value := range values {
+		if value.record == nil {
+			output = append(output, value)
+		} else {
+			output = append(output, flattenInputs(value.fields)...)
+		}
+	}
+	return output
+}
+
+func decodeTerm(operand term, values map[string]any) any {
+	if operand.record != nil {
+		record := make(map[string]any, len(operand.fields))
+		for i, field := range operand.record.fields {
+			record[field.name] = decodeTerm(operand.fields[i], values)
+		}
+		return record
+	}
+	value := values[operand.code]
+	if operand.enum != nil {
+		if n, ok := value.(int64); ok && operand.enum.nameOf(n) != "" {
+			return operand.enum.nameOf(n)
+		}
+	}
+	return value
 }

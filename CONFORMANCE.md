@@ -1,15 +1,22 @@
 # VerifiedMark 0.2.0 conformance
 
-Storeypole implements a [draft Go profile](profiles/go.md). It emits `verifiedmark-ast/0.2` for supported input, checks package declarations, analyzes transitive effects for the supported permissions, and proves supported scalar contracts and checked arithmetic through Go SSA and Z3. Verification emits `verifiedmark-report/0.2` with `extensions.partial_conformance` set to `true`.
+Storeypole implements part of VerifiedMark Core 0.2 through the upstream Go profile draft `verifiedmark-go/0.1`. Reports carry `extensions.partial_conformance`. Core conformance requires sections 2–12 of the tagged specification. [Storeypole Go bindings](profiles/go.md) · [VerifiedMark Core specification](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md#1-conformance--terminology)
 
-## Run the Core parser gate
+| Core area | Checks exercised in Storeypole | Open work |
+| --- | --- | --- |
+| Parsing and JSON | Accept all 10 valid release fixtures and reject all 23 invalid fixtures. Validate emitted ASTs and verification reports against the v0.2 schemas and check all 11 report fixtures. | Complete structural and typed fixture validation beyond the release corpus. |
+| Policies and dependencies | Enforce manifest ceilings, resolve and inline declared Go imports, check closed-world topology and cycles, prove module-level and named-type interface refinements and default bindings, and validate SHA-256 and BLAKE3 foreign attestations. | Executable cross-profile ABI bindings and additional Go method call forms. |
+| Types and proofs | Prove checked, bit-vector and mathematical integer contracts, byte-accurate strings and buffers, IEEE-754 values, enum contracts, bounded quantifiers, record invariants, and `old` on a mutable record parameter. | Additional Go SSA operations and record field and wrapper mappings. |
+| Capabilities and budgets | Inspect paired files and reachable calls. Check declared instruction budgets after proof. Model virtual stdout, filesystem, database, HTTP, clock, and seeded RNG calls. | Go bindings for structured concurrency and raw networking capabilities. |
+| Execution | Execute concrete examples, Markdown fixtures, native Go test specifications, expected failures, closed-world enum state machines, Mermaid sequences, virtual host scenarios, deterministic fuzzing, and sequential-seed simulations with replay. | Broader host APIs, state-machine result representations, and downstream cases for the remaining types and bindings. |
+
+## Verification evidence
 
 ```sh
-go test -v -run '^TestCoreParserConformance$' .
+go test -v -run 'TestCoreParserConformance|TestCoreASTMatchesPublishedSchema|TestVerificationOutputMatchesPublishedSchema' .
+go test -race ./...
+go tool storeypole generate -check examples/refund/refund.go.v.md
+go tool storeypole verify --json ./examples/...
 ```
 
-This gate compares the portable Core parser's acceptance with all valid and invalid documents from the tagged 0.2.0 release. `storeypole parse --json` selects the portable parser for `.v.md` files and the draft Go parser for `.go.v.md` files. Verification uses the draft Go parser and fails explicitly when a file needs semantics the verifier cannot enforce yet.
-
-## Required verification work
-
-Full Core conformance requires sections 2–12 of the [Core specification](https://github.com/bradwestness/verifiedmark/blob/v0.2.0/SPEC.md). In addition to complete parsing and proof semantics, the remaining work includes inherited policies and dependencies, interfaces and federation, resource budgets, file and fence fixtures, state machines, deterministic scenarios and fuzzing, and seeded simulations. Generated Go tests execute concrete example tables and inline scalar cases, and the verifier checks those examples against the symbolic model. The passing cases cover the implemented profile slice.
+Refund exercises conditional contracts, fuzz endpoint cases, and simulation replay. Outyet exercises a multi-call publication scenario. The Go integration tests cover positive and negative cases for interface refinement, linked imports, foreign attestations, expected failures, state machines, record mutation and aliasing, instruction budgets, and virtual clock, RNG, stdout, filesystem, database, and HTTP behavior.

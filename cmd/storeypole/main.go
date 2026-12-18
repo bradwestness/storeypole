@@ -19,6 +19,9 @@ import (
 
 const usage = "usage: storeypole generate [-check] <file.go.v.md>\n       storeypole parse [-json] <file.v.md>\n       storeypole verify [-json] [-z3 path] <file.go.v.md | directory>..."
 
+// Usage errors include the literal command synopsis, including its variadic argument.
+var errUsage = errors.New(usage) //nolint:staticcheck // ST1005 is intended for prose errors.
+
 func main() {
 	if err := run(os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		fmt.Fprintln(os.Stderr, "storeypole:", err)
@@ -28,8 +31,8 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 1 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
-		fmt.Fprintln(stderr, usage)
-		return nil
+		_, err := fmt.Fprintln(stderr, usage)
+		return err
 	}
 	if len(args) > 0 && args[0] == "verify" {
 		return verify(args[1:], stdout, stderr)
@@ -38,12 +41,12 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return parseSpec(args[1:], stdout, stderr)
 	}
 	if len(args) == 0 || args[0] != "generate" {
-		return errors.New(usage)
+		return errUsage
 	}
 	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, usage)
+		_, _ = fmt.Fprintln(stderr, usage)
 		flags.PrintDefaults()
 	}
 	check := flags.Bool("check", false, "report stale tests without writing files")
@@ -54,7 +57,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if flags.NArg() != 1 {
-		return errors.New(usage)
+		return errUsage
 	}
 	return generate(flags.Arg(0), *check)
 }
@@ -62,7 +65,7 @@ func run(args []string, stdout, stderr io.Writer) error {
 func parseSpec(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("parse", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	flags.Usage = func() { fmt.Fprintln(stderr, usage) }
+	flags.Usage = func() { _, _ = fmt.Fprintln(stderr, usage) }
 	asJSON := flags.Bool("json", true, "write a VerifiedMark v0.2 AST JSON document")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -71,18 +74,13 @@ func parseSpec(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if !*asJSON || flags.NArg() != 1 {
-		return errors.New(usage)
+		return errUsage
 	}
 	path := flags.Arg(0)
-	input, err := os.ReadFile(path)
+	report, err := parsePath(path)
 	if err != nil {
 		return err
 	}
-	parse := storeypole.ParseCore
-	if strings.HasSuffix(path, ".go.v.md") {
-		parse = storeypole.Parse
-	}
-	report := parse(bytes.NewReader(input))
 	for i := range report.Diagnostics {
 		report.Diagnostics[i].Spec = filepath.ToSlash(path)
 	}
@@ -97,11 +95,27 @@ func parseSpec(args []string, stdout, stderr io.Writer) error {
 	return nil
 }
 
+func parsePath(path string) (storeypole.ASTReport, error) {
+	goSpec := strings.HasSuffix(path, ".go.v.md")
+	manifest := strings.HasPrefix(filepath.Base(path), "_")
+	if goSpec && !manifest {
+		return storeypole.ParseGoFile(path), nil
+	}
+	input, err := os.ReadFile(path)
+	if err != nil {
+		return storeypole.ASTReport{}, err
+	}
+	if goSpec {
+		return storeypole.ParseManifest(bytes.NewReader(input)), nil
+	}
+	return storeypole.ParseCore(bytes.NewReader(input)), nil
+}
+
 func verify(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("verify", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() {
-		fmt.Fprintln(stderr, usage)
+		_, _ = fmt.Fprintln(stderr, usage)
 		flags.PrintDefaults()
 	}
 	asJSON := flags.Bool("json", false, "write a VerifiedMark v0.2 JSON report")
@@ -113,7 +127,7 @@ func verify(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	if flags.NArg() == 0 {
-		return errors.New(usage)
+		return errUsage
 	}
 	report := storeypole.Verify(context.Background(), flags.Args(), storeypole.VerifyOptions{Z3: *z3})
 	if *asJSON {
@@ -122,14 +136,23 @@ func verify(args []string, stdout, stderr io.Writer) error {
 		if err := encoder.Encode(report); err != nil {
 			return err
 		}
-	} else {
-		fmt.Fprintf(stdout, "%s %d spec(s), %d proof obligations, %d examples.\n", report.Message, report.Summary.Specs, report.Summary.Proofs, report.Summary.Examples)
-		for _, diagnostic := range report.Diagnostics {
-			fmt.Fprintf(stderr, "%s:%d: %s: %s\n", diagnostic.Spec, diagnostic.Line, diagnostic.Stage, diagnostic.Message)
-		}
+	} else if err := writeVerificationReport(stdout, stderr, report); err != nil {
+		return err
 	}
 	if !report.Passed {
 		return errors.New("verification failed")
+	}
+	return nil
+}
+
+func writeVerificationReport(stdout, stderr io.Writer, report storeypole.Report) error {
+	if _, err := fmt.Fprintf(stdout, "%s %d spec(s), %d proof obligations, %d examples.\n", report.Message, report.Summary.Specs, report.Summary.Proofs, report.Summary.Examples); err != nil {
+		return err
+	}
+	for _, diagnostic := range report.Diagnostics {
+		if _, err := fmt.Fprintf(stderr, "%s:%d: %s: %s\n", diagnostic.Spec, diagnostic.Line, diagnostic.Stage, diagnostic.Message); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -139,17 +162,13 @@ func generate(path string, check bool) error {
 	if !ok || filepath.Base(path) == ".go.v.md" || strings.HasSuffix(stem, "_test") {
 		return fmt.Errorf("%s: expected a .go.v.md specification paired with a production Go file", path)
 	}
-	input, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
 	sourcePath := stem + ".go"
 	source, err := parser.ParseFile(token.NewFileSet(), sourcePath, nil, parser.PackageClauseOnly)
 	if err != nil {
 		return fmt.Errorf("read paired Go package: %w", err)
 	}
 	var generated bytes.Buffer
-	if err := storeypole.Generate(&generated, source.Name.Name, bytes.NewReader(input)); err != nil {
+	if err := storeypole.GenerateFile(&generated, source.Name.Name, path); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
 	return update(stem+"_storeypole_test.go", generated.Bytes(), check)
@@ -179,7 +198,7 @@ func replaceFile(path string, source []byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	_, writeErr := tmp.Write(source)
 	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return err
