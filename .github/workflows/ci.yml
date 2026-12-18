@@ -1,0 +1,40 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Source size and format
+        run: |
+          bash scripts/check-size.sh
+          unformatted=$(gofmt -l .)
+          if [[ -n "$unformatted" ]]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: Cyclomatic complexity
+        run: go run github.com/fzipp/gocyclo/cmd/gocyclo@v0.6.0 -ignore '_storeypole_test\.go$' -over 15 .
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: go tool storeypole generate -check examples/refund/refund.go.v.md
+      - run: go tool storeypole generate -check examples/outyet/observe.go.v.md
+      - run: go tool storeypole verify --json ./examples/...
