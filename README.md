@@ -11,11 +11,11 @@ Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verif
 In a Go module using Go 1.26 or newer, add Storeypole as a development tool.
 
 ```sh
-go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.1.0
+go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.1.1
 go tool storeypole help
 ```
 
-For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.1.0`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
+For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.1.1`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
 
 ## Try the refund example
 
