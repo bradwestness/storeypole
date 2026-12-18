@@ -94,6 +94,9 @@ func (a effectAnalysis) instruction(inst ssa.Instruction, fn *ssa.Function, sour
 	case *ssa.Convert:
 		return a.conversionEffect(node)
 	case *ssa.MakeInterface:
+		if boxesTypedNilError(node) {
+			return nil
+		}
 		return readerInterfaceEffect(node.X, node.Pos())
 	case *ssa.ChangeInterface:
 		return readerInterfaceEffect(node.X, node.Pos())
@@ -203,4 +206,10 @@ func readerInterfaceEffect(input ssa.Value, position token.Pos) *effectError {
 		return nil
 	}
 	return &effectError{position, fmt.Errorf("unsupported Go interface conversion")}
+}
+
+// Boxing a concrete typed nil preserves its dynamic type, so the error interface is non-nil.
+func boxesTypedNilError(node *ssa.MakeInterface) bool {
+	value, constant := node.X.(*ssa.Const)
+	return constant && value.IsNil() && matches(node.Type(), "error")
 }

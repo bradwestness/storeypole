@@ -199,6 +199,9 @@ func (f concreteFrame) scalar(inst ssa.Instruction, checked bool) (concreteValue
 	case *ssa.Convert:
 		return f.convertSSA(node, checked)
 	case *ssa.MakeInterface:
+		if boxesTypedNilError(node) {
+			return concreteValue{data: concreteError("")}, nil
+		}
 		return f.value(node.X)
 	case *ssa.ChangeInterface:
 		return f.value(node.X)

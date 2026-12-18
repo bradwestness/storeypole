@@ -41,7 +41,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
-          ref: 440f4bcf4ec22079a4be5d0c66dba755922cddc6 # VerifiedMark v0.2.2
+          ref: d0d0dbad4383f195e6b1af2a528d5d14f0034af2 # Go draft vectors and shared execution corpus
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
         run: |
