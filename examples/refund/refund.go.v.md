@@ -17,8 +17,7 @@ Decides whether a refund fits within the remaining captured balance.
 
 Amounts are in cents. A refund must be positive and fit the unrefunded balance. An invalid balance rejects the refund.
 
-- When `amount <= ZERO or refunded < ZERO or refunded > captured`, returns `not result`
-- When `amount > ZERO and ZERO <= refunded <= captured`, returns `result == (amount <= captured - refunded)`
+- Returns `result == (if amount <= ZERO or not (refunded between ZERO and captured) then false else amount <= captured - refunded)`
 
 | amount | captured | refunded | returns |
 | --- | --- | --- | --- |
@@ -27,3 +26,9 @@ Amounts are in cents. A refund must be positive and fit the unrefunded balance. 
 | ZERO | 1000 | ZERO | false |
 | 1 | 1000 | 1001 | false |
 | 1 | 1000 | -1 | false |
+
+#### Fuzz (10 runs, `amount`: int(-1..=1001))
+- `CanRefund(amount, 1000, 0) == (0 < amount <= 1000)`
+
+#### Simulate (2 seeds, seed_start: 100)
+- `CanRefund(999, 1000, 1) and not CanRefund(1000, 1000, 1)`

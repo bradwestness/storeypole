@@ -2,7 +2,6 @@ package storeypole_test
 
 import (
 	"bytes"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +17,7 @@ const identitySpec = "# sample\n\n## Behavior\n\n### `Value(x: i64) -> i64`\n\n"
 func TestVerifierExamples(t *testing.T) {
 	requireZ3(t)
 	report := storeypole.Verify(t.Context(), []string{"examples"}, storeypole.VerifyOptions{})
-	if !report.Passed || report.Summary.Specs != 2 || report.Summary.Examples != 13 || report.Summary.Proofs == 0 {
+	if !report.Passed || report.Summary.Specs != 2 || report.Summary.Examples != 14 || report.Summary.FuzzRuns != 10 || report.Summary.Simulations != 2 || report.Summary.Proofs == 0 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 }
@@ -32,6 +31,7 @@ func TestVerifierRejectsUnmodeledEffectsAndMissingExports(t *testing.T) {
 	}{
 		{"signature", "func Value(x int32) int64 { return int64(x) }", "export", "expected int64"},
 		{"uncovered export", "func Value(x int64) int64 { return x }; func Extra() {}", "export", "missing a specification"},
+		{"unreachable helper effect", `import "os"; func Value(x int64) int64 { return x }; func unused() { os.Exit(1) }`, "capabilities", "os.Exit"},
 		{"indirect effect", `import "os"; func Value(x int64) int64 { return helper(x) }; func helper(x int64) int64 { os.Exit(1); return x }`, "capabilities", "os.Exit"},
 		{"dynamic call", `func Value(x int64) int64 { return helper(func() int64 { return x }) }; func helper(f func() int64) int64 { return f() }`, "capabilities", "unsupported"},
 		{"global read", "var q int64; func Value(x int64) int64 { return q }", "capabilities", "mutable global"},
@@ -128,7 +128,7 @@ func samplePackage(t *testing.T, spec, source string) string {
 func rejected(t *testing.T, report storeypole.Report, stage string) storeypole.Diagnostic {
 	t.Helper()
 	if report.Passed || report.Stage != stage || len(report.Diagnostics) != 1 {
-		t.Fatal(fmt.Sprintf("want one %s diagnostic, got %+v", stage, report))
+		t.Fatalf("want one %s diagnostic, got %+v", stage, report)
 	}
 	return report.Diagnostics[0]
 }

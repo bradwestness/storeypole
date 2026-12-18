@@ -6,29 +6,29 @@ import "testing"
 
 func TestStoreypoleCanRefund(t *testing.T) {
 	var call func(int64, int64, int64) bool = CanRefund
-	t.Run("line_25", func(t *testing.T) {
+	t.Run("line_24", func(t *testing.T) {
 		if got := call(500, 1000, 500); got != true {
-			t.Errorf("spec line 25: CanRefund(500, 1000, 500) = %v, want true", got)
+			t.Errorf("spec line 24: CanRefund(500, 1000, 500) = %v, want true", got)
+		}
+	})
+	t.Run("line_25", func(t *testing.T) {
+		if got := call(501, 1000, 500); got != false {
+			t.Errorf("spec line 25: CanRefund(501, 1000, 500) = %v, want false", got)
 		}
 	})
 	t.Run("line_26", func(t *testing.T) {
-		if got := call(501, 1000, 500); got != false {
-			t.Errorf("spec line 26: CanRefund(501, 1000, 500) = %v, want false", got)
+		if got := call(0, 1000, 0); got != false {
+			t.Errorf("spec line 26: CanRefund(0, 1000, 0) = %v, want false", got)
 		}
 	})
 	t.Run("line_27", func(t *testing.T) {
-		if got := call(0, 1000, 0); got != false {
-			t.Errorf("spec line 27: CanRefund(0, 1000, 0) = %v, want false", got)
+		if got := call(1, 1000, 1001); got != false {
+			t.Errorf("spec line 27: CanRefund(1, 1000, 1001) = %v, want false", got)
 		}
 	})
 	t.Run("line_28", func(t *testing.T) {
-		if got := call(1, 1000, 1001); got != false {
-			t.Errorf("spec line 28: CanRefund(1, 1000, 1001) = %v, want false", got)
-		}
-	})
-	t.Run("line_29", func(t *testing.T) {
 		if got := call(1, 1000, -1); got != false {
-			t.Errorf("spec line 29: CanRefund(1, 1000, -1) = %v, want false", got)
+			t.Errorf("spec line 28: CanRefund(1, 1000, -1) = %v, want false", got)
 		}
 	})
 }

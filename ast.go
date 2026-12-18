@@ -4,9 +4,10 @@ import (
 	"cmp"
 	"io"
 	"slices"
+	"strconv"
 )
 
-// ASTReport describes parsing under the draft Go profile in VerifiedMark v0.2 format.
+// ASTReport describes parsing in VerifiedMark v0.2 format.
 type ASTReport struct {
 	SchemaVersion string       `json:"schema_version"`
 	Profile       string       `json:"profile"`
@@ -15,7 +16,7 @@ type ASTReport struct {
 	Diagnostics   []Diagnostic `json:"diagnostics"`
 }
 
-// DocumentAST is the parsed Go profile document.
+// DocumentAST is a parsed portable Core or draft Go profile document.
 type DocumentAST struct {
 	Name          string            `json:"name"`
 	Description   string            `json:"description,omitempty"`
@@ -41,6 +42,10 @@ type PermissionAST struct {
 	Denied       []string `json:"denied,omitempty"`
 }
 
+func emptyPermissions() PermissionAST {
+	return PermissionAST{Mode: "unspecified", Capabilities: []string{}}
+}
+
 // LimitsAST records the active arithmetic mode and other limit directives.
 type LimitsAST struct {
 	Overflow   string            `json:"overflow"`
@@ -56,16 +61,18 @@ type ConstantAST struct {
 
 // FunctionAST is a behavior declaration, its contracts, and its examples.
 type FunctionAST struct {
-	Name       string         `json:"name"`
-	Parameters []ParameterAST `json:"parameters"`
-	Return     string         `json:"return_type"`
-	Line       int            `json:"line"`
-	Contracts  []ContractAST  `json:"contracts"`
-	Examples   *ExampleAST    `json:"examples,omitempty"`
-	Cases      []CaseAST      `json:"cases"`
-	Scenarios  []any          `json:"scenarios"`
-	Fuzz       []any          `json:"fuzz"`
-	Simulate   []any          `json:"simulate"`
+	Description   string            `json:"-"`
+	ParameterDocs map[string]string `json:"-"`
+	Name          string            `json:"name"`
+	Parameters    []ParameterAST    `json:"parameters"`
+	Return        string            `json:"return_type"`
+	Line          int               `json:"line"`
+	Contracts     []ContractAST     `json:"contracts"`
+	Examples      *ExampleAST       `json:"examples,omitempty"`
+	Cases         []CaseAST         `json:"cases"`
+	Scenarios     []any             `json:"scenarios"`
+	Fuzz          []any             `json:"fuzz"`
+	Simulate      []any             `json:"simulate"`
 }
 
 // ParameterAST keeps a parameter's spec name and type spelling.
@@ -96,8 +103,24 @@ type CaseAST struct {
 
 // Parse checks the supported Core and Go draft syntax and returns its AST.
 func Parse(r io.Reader) ASTReport {
-	report := ASTReport{SchemaVersion: "verifiedmark-ast/0.2", Profile: "verifiedmark-go/0.2", Diagnostics: []Diagnostic{}}
 	spec, err := parse(r)
+	return goAST(spec, spec.kind, err)
+}
+
+// ParseGoFile parses a paired Go specification and resolves spec-local fixtures.
+func ParseGoFile(path string) ASTReport {
+	spec, err := readGoSpec(path)
+	return goAST(spec, spec.kind, err)
+}
+
+// ParseManifest parses a directory manifest for the draft Go profile.
+func ParseManifest(r io.Reader) ASTReport {
+	spec, err := parseManifest(r)
+	return goAST(spec, "manifest", err)
+}
+
+func goAST(spec specification, kind string, err error) ASTReport {
+	report := ASTReport{SchemaVersion: "verifiedmark-ast/0.2", Profile: goProfileID, Diagnostics: []Diagnostic{}}
 	if err != nil {
 		diagnostic := parseDiagnostic(err)
 		diagnostic.Severity = "error"
@@ -106,18 +129,22 @@ func Parse(r io.Reader) ASTReport {
 	}
 	report.Passed = true
 	report.Spec = renderDocument(spec)
+	report.Spec.Kind = kind
 	return report
 }
 
 func renderDocument(spec specification) *DocumentAST {
 	model := &DocumentAST{
-		Name: spec.name, Kind: "behavior", Permissions: PermissionAST{Mode: "unspecified", Capabilities: []string{}},
-		Limits:    LimitsAST{Overflow: "checked", Directives: map[string]string{}},
+		Name: spec.name, Description: spec.description, Kind: "behavior", Permissions: emptyPermissions(),
+		Limits:    LimitsAST{Overflow: string(spec.policy.arithmetic()), Directives: map[string]string{}},
 		Constants: []ConstantAST{}, Invariants: []any{}, Implements: []any{}, Imports: []any{}, Bindings: []any{},
 		Functions: []FunctionAST{}, StateMachines: []any{}, Sequences: []any{},
 	}
-	if spec.capability != "" {
-		model.Permissions = PermissionAST{Mode: "only", Capabilities: []string{spec.capability}}
+	if spec.policy.instructions > 0 {
+		model.Limits.Directives["instructions"] = strconv.Itoa(spec.policy.instructions)
+	}
+	if spec.policy.permissions.Mode != "" {
+		model.Permissions = spec.policy.permissions
 	}
 	for name, item := range spec.constants {
 		model.Constants = append(model.Constants, ConstantAST{Name: name, Raw: item.raw, Line: item.line})
@@ -125,13 +152,35 @@ func renderDocument(spec specification) *DocumentAST {
 	slices.SortFunc(model.Constants, func(a, b ConstantAST) int { return cmp.Compare(a.Line, b.Line) })
 	for _, fn := range spec.functions {
 		model.Functions = append(model.Functions, renderFunction(fn))
+		for _, suite := range fn.workloads.machines {
+			model.StateMachines = append(model.StateMachines, suite.ast)
+		}
+		for _, suite := range fn.workloads.sequences {
+			model.Sequences = append(model.Sequences, suite.ast)
+		}
 	}
+	for _, suite := range spec.machines {
+		model.StateMachines = append(model.StateMachines, suite.ast)
+	}
+	for _, suite := range spec.sequences {
+		model.Sequences = append(model.Sequences, suite.ast)
+	}
+	if e := spec.expectFailure; e != nil {
+		model.ExpectFailure = map[string]string{"stage": e.stage}
+		if e.contains != "" {
+			model.ExpectFailure["contains"] = e.contains
+		}
+	}
+	for _, invariant := range spec.invariants {
+		model.Invariants = append(model.Invariants, map[string]any{"type_name": invariant.name, "expression": invariant.expr, "line": invariant.line})
+	}
+	spec.dependencies.render(model)
 	return model
 }
 
 func renderFunction(fn function) FunctionAST {
 	model := FunctionAST{
-		Name: fn.name, Line: fn.line, Return: fn.surface, Parameters: []ParameterAST{},
+		Name: fn.name, Description: fn.description, ParameterDocs: fn.parameterDocs, Line: fn.line, Return: fn.surface, Parameters: []ParameterAST{},
 		Contracts: []ContractAST{}, Cases: []CaseAST{}, Scenarios: []any{}, Fuzz: []any{}, Simulate: []any{},
 	}
 	for _, p := range fn.params {
@@ -146,6 +195,15 @@ func renderFunction(fn function) FunctionAST {
 		}
 		model.Contracts = append(model.Contracts, ContractAST{Kind: kind, Condition: clause.guard, Expr: clause.expr, Line: clause.line})
 	}
+	for _, suite := range fn.workloads.scenarios {
+		model.Scenarios = append(model.Scenarios, suite.AST())
+	}
+	for _, suite := range fn.workloads.fuzz {
+		model.Fuzz = append(model.Fuzz, suite.AST())
+	}
+	for _, suite := range fn.workloads.simulations {
+		model.Simulate = append(model.Simulate, suite.AST())
+	}
 	headers, _ := tableColumns(fn)
 	for _, row := range fn.rows {
 		if row.label != "" {
@@ -157,9 +215,9 @@ func renderFunction(fn function) FunctionAST {
 			continue
 		}
 		if model.Examples == nil {
-			model.Examples = &ExampleAST{Headers: headers}
+			model.Examples = &ExampleAST{Headers: row.headers}
 		}
-		model.Examples.Rows = append(model.Examples.Rows, row.raw)
+		model.Examples.Rows = append(model.Examples.Rows, row.source)
 	}
 	return model
 }

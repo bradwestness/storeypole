@@ -1,0 +1,111 @@
+package storeypole_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/bradwestness/storeypole"
+	"github.com/santhosh-tekuri/jsonschema/v6"
+)
+
+const schemaURL = "https://verifiedmark.westness.cc/schemas/"
+
+func TestCoreASTMatchesPublishedSchema(t *testing.T) {
+	schema := publishedSchema(t, "ast.v0.2.schema.json")
+	for _, group := range []string{"valid", "invalid"} {
+		paths, err := filepath.Glob(filepath.Join("testdata", "verifiedmark", "conformance", group, "*.v.md"))
+		if err != nil || len(paths) == 0 {
+			t.Fatalf("find %s fixtures: %v", group, err)
+		}
+		for _, path := range paths {
+			t.Run(filepath.Base(path), func(t *testing.T) {
+				source, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertSchema(t, schema, storeypole.ParseCore(bytes.NewReader(source)))
+			})
+		}
+	}
+	assertSchema(t, schema, storeypole.ParseManifest(strings.NewReader("# policy\n## Limits\n- Overflow: bv\n")))
+}
+
+func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
+	requireZ3(t)
+	schema := publishedSchema(t, "verify-report.v0.2.schema.json")
+	t.Run("pass", func(t *testing.T) {
+		report := storeypole.Verify(t.Context(), []string{"examples/refund"}, storeypole.VerifyOptions{})
+		if !report.Passed {
+			t.Fatalf("unexpected verification report: %+v", report)
+		}
+		assertSchema(t, schema, report)
+	})
+	t.Run("proof counterexample", func(t *testing.T) {
+		dir := samplePackage(t, identitySpec, "func Value(x int64) int64 { return 0 }")
+		report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{})
+		rejected(t, report, "proof")
+		assertSchema(t, schema, report)
+	})
+	t.Run("scenario counterexample", func(t *testing.T) {
+		spec := strings.Replace(identitySpec, "| 1 | 1 |", "| 1 | 2 |", 1)
+		dir := samplePackage(t, spec, "func Value(x int64) int64 { return x }")
+		report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{})
+		d := rejected(t, report, "scenario")
+		if d.Witness == nil || d.Witness.Seed == nil {
+			t.Fatalf("scenario diagnostic must include a seed: %+v", d)
+		}
+		assertSchema(t, schema, report)
+	})
+}
+
+func publishedSchema(t *testing.T, name string) *jsonschema.Schema {
+	t.Helper()
+	compiler := jsonschema.NewCompiler()
+	for _, file := range []string{"ast.v0.2.schema.json", "verify-report.v0.2.schema.json"} {
+		addPublishedSchema(t, compiler, file)
+	}
+	schema, err := compiler.Compile(schemaURL + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return schema
+}
+
+func addPublishedSchema(t *testing.T, compiler *jsonschema.Compiler, name string) {
+	t.Helper()
+	path := filepath.Join("testdata", "verifiedmark", "schemas", name)
+	if name == "verify-report.v0.2.schema.json" {
+		path = filepath.Join("internal", "attestation", name)
+	}
+	in, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.Close() }()
+	document, err := jsonschema.UnmarshalJSON(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compiler.AddResource(schemaURL+name, document); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertSchema(t *testing.T, schema *jsonschema.Schema, value any) {
+	t.Helper()
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := jsonschema.UnmarshalJSON(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := schema.Validate(result); err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+}

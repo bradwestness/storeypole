@@ -1,0 +1,261 @@
+package storeypole
+
+import (
+	"fmt"
+	"go/types"
+	"slices"
+
+	"github.com/bradwestness/storeypole/internal/syntax"
+	"golang.org/x/tools/go/ssa"
+)
+
+type concreteRecord struct {
+	model  *recordDefinition
+	fields []concreteValue
+}
+
+type concreteRecordAddress struct {
+	record  *concreteRecord
+	indices []int
+}
+
+func initialRecord(model *recordDefinition) concreteRecord {
+	record := concreteRecord{model: model}
+	for _, field := range model.fields {
+		var value concreteValue
+		switch field.kind {
+		case recordSort:
+			value = concreteValue{data: initialRecord(field.nested)}
+		case boolean:
+			value = concreteBool(false)
+		case textSort:
+			value = concreteValue{data: ""}
+		case floating:
+			value = concreteValue{data: float64(0)}
+		default:
+			value = concreteInt(0, field.bits)
+		}
+		record.fields = append(record.fields, value)
+	}
+	return record
+}
+
+func (r concreteRecord) field(index int) (concreteValue, error) {
+	if index < 0 || index >= len(r.fields) {
+		return concreteValue{}, fmt.Errorf("unknown Go record field")
+	}
+	return r.fields[index], nil
+}
+
+func (r concreteRecord) equal(other concreteValue) bool {
+	record, ok := other.data.(concreteRecord)
+	if !ok || record.model != r.model {
+		return false
+	}
+	return callsMatch(r.fields, record.fields)
+}
+
+func (r concreteRecord) report() map[string]any {
+	report := make(map[string]any, len(r.fields))
+	for i, field := range r.model.fields {
+		report[field.name] = r.fields[i].report()
+	}
+	return report
+}
+
+func (r concreteRecord) invariants() error {
+	for _, invariant := range r.model.invariants {
+		names, err := executableNames(entry{function: function{constants: invariant.constants}})
+		if err != nil {
+			return err
+		}
+		for i, field := range r.model.fields {
+			names[field.name] = r.fields[i]
+		}
+		node, err := syntax.ParseExpr(invariant.expr)
+		if err != nil {
+			return err
+		}
+		valid, err := (concreteScope{names: names}).boolean(node)
+		if err != nil {
+			return err
+		}
+		if !valid {
+			return fmt.Errorf("%s violates invariant %q", r.model.name, invariant.expr)
+		}
+	}
+	for _, value := range r.fields {
+		if nested, ok := value.data.(concreteRecord); ok {
+			if err := nested.invariants(); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (s concreteScope) recordLiteral(name string, args []*syntax.Expr) (concreteValue, error) {
+	model := s.records[name]
+	if model == nil {
+		return concreteValue{}, fmt.Errorf("unknown Go record %s", name)
+	}
+	record := initialRecord(model)
+	assigned := make(map[int]bool)
+	for i, source := range args {
+		index := i
+		if source.Op == "field" {
+			index, source = model.index(source.Text), source.Args[0]
+		}
+		if index < 0 || index >= len(model.fields) || assigned[index] {
+			return concreteValue{}, fmt.Errorf("unknown, duplicate or extra field in %s", name)
+		}
+		value, err := s.value(source)
+		if err != nil {
+			return concreteValue{}, err
+		}
+		if nested := model.fields[index].nested; nested != nil {
+			if record, ok := value.data.(concreteRecord); !ok || record.model != nested {
+				return concreteValue{}, fmt.Errorf("expected nested Go record %s", nested.name)
+			}
+		} else {
+			value, err = concreteAsType(value, model.fields[index].goType)
+		}
+		if err != nil {
+			return concreteValue{}, err
+		}
+		record.fields[index], assigned[index] = value, true
+	}
+	return concreteValue{data: record}, nil
+}
+
+func (r *concreteRun) allocRecord(node *ssa.Alloc) (concreteValue, error) {
+	pointer, ok := node.Type().Underlying().(*types.Pointer)
+	if !ok || node.Heap {
+		return concreteValue{}, fmt.Errorf("unsupported Go record allocation")
+	}
+	record := recordForType(r.entries, pointer.Elem())
+	if record == nil {
+		return concreteValue{}, fmt.Errorf("unsupported Go record type %s", pointer.Elem())
+	}
+	data := initialRecord(record)
+	return concreteValue{data: concreteRecordAddress{record: &data}}, nil
+}
+
+func (f concreteFrame) storeRecord(node *ssa.Store) error {
+	value, err := f.value(node.Val)
+	if err != nil {
+		return err
+	}
+	destination, err := f.value(node.Addr)
+	if err != nil {
+		return err
+	}
+	pointer, ok := destination.data.(concreteRecordAddress)
+	if !ok {
+		return fmt.Errorf("unsupported Go memory write")
+	}
+	written, err := concreteRecordSet(concreteValue{data: *pointer.record}, pointer.indices, value)
+	if err != nil {
+		return err
+	}
+	record, ok := written.data.(concreteRecord)
+	if !ok {
+		return fmt.Errorf("expected a record for whole-record assignment")
+	}
+	*pointer.record = record
+	return nil
+}
+
+func concreteRecordSet(base concreteValue, indices []int, value concreteValue) (concreteValue, error) {
+	if len(indices) == 0 {
+		return value, nil
+	}
+	record, ok := base.data.(concreteRecord)
+	if !ok || indices[0] >= len(record.fields) {
+		return concreteValue{}, fmt.Errorf("unsupported nested record field write")
+	}
+	record.fields = slices.Clone(record.fields)
+	index := indices[0]
+	member, err := concreteRecordSet(record.fields[index], indices[1:], value)
+	if err != nil {
+		return concreteValue{}, err
+	}
+	record.fields[index] = member
+	return concreteValue{data: record}, nil
+}
+
+func (f concreteFrame) recordField(value ssa.Value, index int, address bool) (concreteValue, error) {
+	source, err := f.value(value)
+	if err != nil {
+		return concreteValue{}, err
+	}
+	if member := hostField(value, index); address && member != "" {
+		if response, ok := source.data.(concreteHTTPResponse); ok {
+			field := concreteValue{data: response.body}
+			if member == "StatusCode" {
+				field = concreteInt(response.status, 64)
+			}
+			return concreteValue{data: concreteBytePointer{value: field}}, nil
+		}
+		return concreteValue{}, fmt.Errorf("HTTP response is nil")
+	}
+	if address {
+		if pointer, ok := source.data.(concreteRecordAddress); ok {
+			indices := append(slices.Clone(pointer.indices), index)
+			return concreteValue{data: concreteRecordAddress{record: pointer.record, indices: indices}}, nil
+		}
+	} else if record, ok := source.data.(concreteRecord); ok {
+		return record.field(index)
+	}
+	return concreteValue{}, fmt.Errorf("unsupported Go record access")
+}
+
+func (a concreteRecordAddress) read() (concreteValue, error) {
+	value := concreteValue{data: *a.record}
+	for _, index := range a.indices {
+		record, ok := value.data.(concreteRecord)
+		if !ok {
+			return concreteValue{}, fmt.Errorf("unsupported nested record address")
+		}
+		var err error
+		value, err = record.field(index)
+		if err != nil {
+			return concreteValue{}, err
+		}
+	}
+	return value, nil
+}
+
+func checkConcreteInvariants(args, returns []concreteValue) error {
+	for _, value := range args {
+		pointer, ok := value.data.(concreteRecordAddress)
+		if !ok {
+			continue
+		}
+		value, err := pointer.read()
+		if err != nil {
+			return err
+		}
+		if err := value.checkRecordInvariant(); err != nil {
+			return err
+		}
+	}
+	if len(returns) == 2 {
+		if _, failed := returns[1].data.(concreteError); failed {
+			return nil
+		}
+	}
+	for _, value := range returns {
+		if err := value.checkRecordInvariant(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (value concreteValue) checkRecordInvariant() error {
+	if record, ok := value.data.(concreteRecord); ok {
+		return record.invariants()
+	}
+	return nil
+}

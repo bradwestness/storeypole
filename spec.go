@@ -6,53 +6,74 @@ import (
 	"go/token"
 	"io"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
 var (
 	titlePattern     = regexp.MustCompile(`^# [A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*$`)
-	signaturePattern = regexp.MustCompile("^### `([A-Za-z_][A-Za-z0-9_]*)\\(([^()]*)\\) -> (bool|i32|i64|int|error|\\((?:bool|i32|i64|int), error\\))`$")
-	separatorPattern = regexp.MustCompile(`^:?-{3,}:?$`)
+	signaturePattern = regexp.MustCompile("^### `((?:[A-Z][A-Za-z0-9_]*::)?[A-Za-z_][A-Za-z0-9_]*)\\(([^()]*)\\) -> (bool|i32|i64|int|string|bytes|f64|unit|error|[A-Z][A-Za-z0-9_]*|\\((?:bool|i32|i64|int|string|bytes|f64|[A-Z][A-Za-z0-9_]*), error\\))`$")
 )
 
 type parameter struct {
+	mut     bool
 	name    string
 	goType  string
 	surface string
 }
 
 type example struct {
-	line   int
-	label  string
-	values []string
-	raw    []string
+	seed    *uint64
+	stdout  *string
+	headers []string
+	source  []string
+	line    int
+	label   string
+	values  []string
+	raw     []string
 }
 
 type function struct {
-	name      string
-	line      int
-	params    []parameter
-	result    string
-	surface   string
-	withError bool
-	constants map[string]specConstant
-	contracts []contract
-	rows      []example
+	description   string
+	parameterDocs map[string]string
+	receiver      string
+	method        string
+	name          string
+	line          int
+	params        []parameter
+	result        string
+	surface       string
+	withError     bool
+	constants     map[string]specConstant
+	overflow      overflowMode
+	contracts     []contract
+	rows          []example
+	workloads     workloads
+	enums         map[string]*enumDefinition
+	records       map[string]*recordDefinition
 }
 
 type specification struct {
-	name       string
-	capability string
-	constants  map[string]specConstant
-	functions  []function
+	description   string
+	invariants    []recordInvariant
+	expectFailure *failureExpectation
+	kind          string
+	dependencies  dependencySpec
+	name          string
+	policy        goPolicy
+	constants     map[string]specConstant
+	functions     []function
+	sequences     []sequenceSuite
+	machines      []machineSuite
 }
 
 type document struct {
-	lines []string
-	next  int
+	lines    []string
+	next     int
+	fixtures fixtureReader
 }
 
 func readDocument(r io.Reader) (*document, error) {
@@ -66,7 +87,7 @@ func readDocument(r io.Reader) (*document, error) {
 		if !utf8.ValidString(line) || strings.ContainsRune(line, '\x00') {
 			return nil, fmt.Errorf("line %d: expected UTF-8 text without NUL bytes", len(doc.lines)+1)
 		}
-		doc.lines = append(doc.lines, strings.TrimRight(line, " \t"))
+		doc.lines = append(doc.lines, line)
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read specification at line %d: %w", len(doc.lines)+1, err)
@@ -75,34 +96,78 @@ func readDocument(r io.Reader) (*document, error) {
 }
 
 func parse(r io.Reader) (specification, error) {
-	doc, err := readDocument(r)
-	if err != nil {
-		return specification{}, err
-	}
-	doc.skipBlank()
-	if !titlePattern.MatchString(doc.peek()) {
-		return specification{}, doc.errorf("expected a module title (# name)")
-	}
-	name := strings.TrimPrefix(doc.peek(), "# ")
-	doc.next++
-	doc.skipProse()
-	capability, constants, err := doc.policy()
-	if err != nil {
-		return specification{}, err
-	}
-	if doc.peek() != "## Behavior" {
-		return specification{}, doc.errorf("expected ## Behavior, got %q", doc.peek())
-	}
-	doc.next++
-	functions, err := doc.functions(constants)
-	return specification{name: name, capability: capability, constants: constants, functions: functions}, err
+	return parseGoSpec(r, nil)
 }
 
-func (d *document) functions(constants map[string]specConstant) ([]function, error) {
+func (doc *document) behavior() (specification, error) {
+	spec, err := doc.preamble()
+	if err != nil {
+		return specification{}, err
+	}
+	seen := make(map[string]bool)
+	for doc.peek() != "" {
+		if parsed, err := doc.dependencySection(&spec.dependencies, seen); parsed || err != nil {
+			if err != nil {
+				return spec, err
+			}
+			continue
+		}
+		switch doc.peek() {
+		case "## Invariants":
+			err = doc.recordInvariants(&spec)
+		case "## Expect Failure":
+			err = doc.expectFailure(&spec)
+		case "## Behavior", "## Interface", "## Tests":
+			if spec.kind != "" {
+				return spec, doc.errorf("a document can declare only one of Behavior, Interface, or Tests")
+			}
+			spec.kind = strings.ToLower(strings.TrimPrefix(doc.peek(), "## "))
+			doc.next++
+			spec.functions, err = doc.functions(spec.constants, spec.policy.arithmetic(), spec.kind)
+		default:
+			err = doc.moduleWorkload(&spec)
+		}
+		if err != nil {
+			return spec, err
+		}
+	}
+	return spec, doc.checkStructure(spec)
+}
+
+func (doc *document) checkStructure(spec specification) error {
+	if spec.kind == "" {
+		return doc.errorf("expected ## Behavior, ## Interface, or ## Tests")
+	}
+	if spec.expectFailure != nil && spec.kind != "tests" {
+		return (syntax.Line{Number: spec.expectFailure.line}).Errorf("## Expect Failure requires a ## Tests document")
+	}
+	if spec.kind != "behavior" && len(spec.dependencies.implements) != 0 {
+		item := spec.dependencies.implements[0]
+		return (syntax.Line{Number: item.line}).Errorf("## Implements requires a ## Behavior document")
+	}
+	if spec.kind == "interface" && len(spec.sequences) != 0 {
+		return (syntax.Line{Number: spec.sequences[0].line}).Errorf("interface sequences require an implementation")
+	}
+	return nil
+}
+
+func (d *document) preamble() (specification, error) {
+	d.skipBlank()
+	if !titlePattern.MatchString(d.peek()) {
+		return specification{}, d.errorf("expected a module title (# name)")
+	}
+	name := strings.TrimPrefix(d.peek(), "# ")
+	d.next++
+	description := d.readProse()
+	policy, constants, err := d.policy()
+	return specification{name: name, description: description, policy: policy, constants: constants}, err
+}
+
+func (d *document) functions(constants map[string]specConstant, overflow overflowMode, kind string) ([]function, error) {
 	var functions []function
 	seen := make(map[string]bool)
 	d.skipBlank()
-	for d.next < len(d.lines) {
+	for d.next < len(d.lines) && !strings.HasPrefix(d.peek(), "## ") {
 		fn, err := d.signature()
 		if err != nil {
 			return nil, err
@@ -111,17 +176,8 @@ func (d *document) functions(constants map[string]specConstant) ([]function, err
 			return nil, d.errorf("duplicate function %s", fn.name)
 		}
 		seen[fn.name] = true
-		fn.constants = constants
-		d.next++
-		d.skipProse()
-		fn.contracts, err = d.contracts(fn)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateContracts(fn); err != nil {
-			return nil, err
-		}
-		if err := d.functionExamples(&fn); err != nil {
+		fn.constants, fn.overflow = constants, overflow
+		if err := d.functionBody(&fn, kind); err != nil {
 			return nil, err
 		}
 		functions = append(functions, fn)
@@ -133,19 +189,48 @@ func (d *document) functions(constants map[string]specConstant) ([]function, err
 	return functions, nil
 }
 
+func (d *document) functionBody(fn *function, kind string) error {
+	if kind == "tests" && (len(fn.params) != 0 || (fn.result != "bool" && fn.surface != "unit") || fn.withError) {
+		return d.errorf("test function must take no arguments and return bool or unit")
+	}
+	d.next++
+	fn.description = d.readProse()
+	fn.parameterDocs = make(map[string]string)
+	clauses, err := d.contracts(*fn)
+	if err != nil {
+		return err
+	}
+	fn.contracts = clauses
+	if err := validateDraftContracts(*fn); err != nil {
+		return err
+	}
+	if kind == "interface" {
+		if strings.HasPrefix(d.peek(), "|") || strings.HasPrefix(d.peek(), "#### ") {
+			return d.errorf("interface functions cannot declare executable examples")
+		}
+	} else if err := d.functionExamples(fn, kind == "tests"); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (d *document) signature() (function, error) {
 	parts := signaturePattern.FindStringSubmatch(d.peek())
-	if parts == nil || !token.IsIdentifier(parts[1]) || parts[1] == "_" {
+	if parts == nil || !validFunctionName(parts[1]) {
 		return function{}, d.errorf("expected a supported function heading, got %q", d.peek())
 	}
 	result, withError := strings.CutSuffix(strings.TrimPrefix(parts[3], "("), ", error)")
-	fn := function{name: parts[1], line: d.next + 1, result: goType(result), surface: parts[3], withError: withError}
+	receiver, name := splitGoMethod(parts[1])
+	fn := function{name: parts[1], receiver: receiver, method: name, line: d.next + 1, result: goType(result), surface: parts[3], withError: withError}
 	if params := strings.TrimSpace(parts[2]); params != "" {
 		var err error
 		fn.params, err = parseParameters(params)
 		if err != nil {
 			return function{}, d.errorf("%v", err)
 		}
+	}
+	if receiver != "" && (len(fn.params) == 0 || strings.TrimPrefix(fn.params[0].goType, "*") != receiver) {
+		return function{}, d.errorf("method %s requires an explicit %s receiver as its first parameter", fn.name, receiver)
 	}
 	return fn, nil
 }
@@ -159,8 +244,13 @@ func parseParameters(text string) ([]parameter, error) {
 		if !token.IsIdentifier(name) || reservedSpecName(name) || seen[name] {
 			return nil, fmt.Errorf("invalid or duplicate parameter %q", name)
 		}
-		if typ := goType(kind); typ != "" {
-			params = append(params, parameter{name: name, goType: typ, surface: kind})
+		mut := strings.HasPrefix(kind, "mut ")
+		spelling := strings.TrimSpace(strings.TrimPrefix(kind, "mut "))
+		if typ := goType(spelling); typ != "" && (!mut || namedGoType(typ)) {
+			if mut {
+				typ = "*" + typ
+			}
+			params = append(params, parameter{name: name, goType: typ, surface: kind, mut: mut})
 		} else {
 			return nil, fmt.Errorf("unsupported parameter type %q for %s", kind, name)
 		}
@@ -177,9 +267,16 @@ func goType(name string) string {
 		return "int32"
 	case "i64", "int":
 		return "int64"
-	case "error":
-		return "error"
+	case "error", "string":
+		return name
+	case "bytes":
+		return "[]byte"
+	case "f64":
+		return "float64"
 	default:
+		if namedGoType(name) {
+			return name
+		}
 		return ""
 	}
 }
@@ -191,8 +288,10 @@ func tableColumns(fn function) ([]string, []string) {
 		names = append(names, param.name)
 		types = append(types, param.goType)
 	}
-	names = append(names, "returns")
-	types = append(types, fn.result)
+	if fn.surface != "unit" {
+		names = append(names, "returns")
+		types = append(types, fn.result)
+	}
 	if fn.withError {
 		names = append(names, "error")
 		types = append(types, "error")
@@ -200,7 +299,7 @@ func tableColumns(fn function) ([]string, []string) {
 	return names, types
 }
 
-func (d *document) functionExamples(fn *function) error {
+func (d *document) functionExamples(fn *function, test bool) error {
 	names, types := tableColumns(*fn)
 	if strings.HasPrefix(d.peek(), "|") {
 		rows, err := d.table(*fn, names, types)
@@ -210,73 +309,63 @@ func (d *document) functionExamples(fn *function) error {
 		fn.rows = rows
 	}
 	d.skipBlank()
-	for strings.HasPrefix(d.peek(), "#### Case:") {
-		row, err := d.scalarCase(*fn, names, types)
-		if err != nil {
-			return err
+	for strings.HasPrefix(d.peek(), "#### ") {
+		if strings.HasPrefix(d.peek(), "#### Case:") {
+			row, err := d.scalarCase(*fn, names, types)
+			if err != nil {
+				return err
+			}
+			fn.rows = append(fn.rows, row)
+		} else {
+			body, err := d.subsection()
+			if err != nil {
+				return err
+			}
+			if err := fn.workloads.add(body, fn.name); err != nil {
+				return err
+			}
 		}
-		fn.rows = append(fn.rows, row)
 		d.skipBlank()
 	}
-	if len(fn.rows) == 0 && len(fn.contracts) == 0 {
+	if !test && len(fn.rows) == 0 && len(fn.contracts) == 0 && fn.workloads.empty() {
 		return d.errorf("expected a contract or an example for %s, got %q", fn.name, d.peek())
 	}
 	return nil
 }
 
-func (d *document) table(fn function, names, types []string) ([]example, error) {
-	if !slices.Equal(cells(d.peek()), names) {
-		return nil, d.errorf("expected example columns %s, got %q", strings.Join(names, ", "), d.peek())
-	}
-	d.next++
-	if err := d.separator(len(names)); err != nil {
-		return nil, err
-	}
-	return d.examples(types, len(fn.params), fn.constants)
-}
-
-func (d *document) separator(width int) error {
-	columns := cells(d.peek())
-	if len(columns) != width {
-		return d.errorf("expected a separator with %d columns", width)
-	}
-	for _, cell := range columns {
-		if !separatorPattern.MatchString(cell) {
-			return d.errorf("invalid example table separator %q", cell)
+func exampleConstant(cell, ty string, constants map[string]specConstant) string {
+	if value, ok := constants[cell]; ok {
+		if ty == "string" || ty == "[]byte" {
+			return value.raw
 		}
+		return value.normalized
 	}
-	d.next++
-	return nil
-}
-
-func (d *document) examples(types []string, arity int, constants map[string]specConstant) ([]example, error) {
-	var rows []example
-	for strings.HasPrefix(d.peek(), "|") {
-		values := cells(d.peek())
-		if len(values) != len(types) {
-			return nil, d.errorf("expected an example with %d cells and a closing pipe", len(types))
-		}
-		raw := slices.Clone(values)
-		for i, cell := range values {
-			if value, ok := constants[cell]; ok {
-				cell = value.normalized
-			}
-			literal, ok := goLiteral(cell, types[i])
-			if !ok || (i < arity && cell == "non_nil") {
-				return nil, d.errorf("invalid %s example value %q in column %d", types[i], cell, i+1)
-			}
-			values[i] = literal
-		}
-		rows = append(rows, example{line: d.next + 1, values: values, raw: raw})
-		d.next++
-	}
-	if len(rows) == 0 {
-		return nil, d.errorf("expected at least one example row")
-	}
-	return rows, nil
+	return cell
 }
 
 func goLiteral(cell, typ string) (string, bool) {
+	if name, mut := strings.CutPrefix(typ, "*"); mut {
+		code, ok := recordLiteralCode(name, cell)
+		return "&" + code, ok
+	}
+	if namedGoType(typ) {
+		if syntax.IsIdentifier(cell) {
+			return cell, true
+		}
+		return recordLiteralCode(typ, cell)
+	}
+	if typ == "float64" {
+		value, ok := parseFloatLiteral(cell)
+		return strconv.FormatFloat(value, 'g', -1, 64), ok
+	}
+	if typ == "[]byte" {
+		value, ok := bytesValue(cell)
+		return bytesGoLiteral(value), ok
+	}
+	if typ == "string" {
+		value, ok := syntax.DecodeString(cell)
+		return strconv.Quote(value), ok
+	}
 	if typ == "bool" {
 		return cell, cell == "true" || cell == "false"
 	}
@@ -287,37 +376,13 @@ func goLiteral(cell, typ string) (string, bool) {
 	if typ == "int32" {
 		bits = 32
 	}
-	value, err := parseSigned(cell, bits)
+	value, err := syntax.ParseSigned(cell, bits)
 	return strconv.FormatInt(value, 10), err == nil
-}
-
-var signedLiteral = regexp.MustCompile(`^[+-]?(?:[0-9]+(?:[_,][0-9]+)*|0[xX][0-9a-fA-F]+(?:[_,][0-9a-fA-F]+)*)$`)
-
-func parseSigned(cell string, bits int) (int64, error) {
-	if !signedLiteral.MatchString(cell) {
-		return 0, fmt.Errorf("expected a signed integer literal")
-	}
-	clean := strings.NewReplacer("_", "", ",", "").Replace(cell)
-	if strings.ContainsAny(clean, "xX") {
-		return strconv.ParseInt(clean, 0, bits)
-	}
-	return strconv.ParseInt(clean, 10, bits)
-}
-
-func cells(line string) []string {
-	if len(line) < 3 || line[0] != '|' || line[len(line)-1] != '|' {
-		return nil
-	}
-	columns := strings.Split(line[1:len(line)-1], "|")
-	for i, value := range columns {
-		columns[i] = strings.TrimSpace(value)
-	}
-	return columns
 }
 
 func (d *document) peek() string {
 	if d.next < len(d.lines) {
-		return d.lines[d.next]
+		return strings.TrimRight(d.lines[d.next], " \t")
 	}
 	return ""
 }
@@ -328,12 +393,15 @@ func (d *document) skipBlank() {
 	}
 }
 
-func (d *document) skipProse() {
+func (d *document) readProse() string {
+	var prose []string
 	d.skipBlank()
 	for line := d.peek(); line != "" && !strings.ContainsRune("#|->*+`~< \t", rune(line[0])); line = d.peek() {
+		prose = append(prose, line)
 		d.next++
 		d.skipBlank()
 	}
+	return strings.Join(prose, "\n")
 }
 
 func (d *document) errorf(format string, args ...any) error {

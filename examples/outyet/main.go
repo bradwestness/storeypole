@@ -90,7 +90,9 @@ func serve(ctx context.Context, addr string, probe *http.Request, interval time.
 		if err != nil {
 			err = errors.Join(err, server.Close())
 		}
-		<-serveDone
+		if serveErr := <-serveDone; serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			err = errors.Join(err, serveErr)
+		}
 		return err
 	}
 }

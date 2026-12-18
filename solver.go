@@ -2,12 +2,16 @@ package storeypole
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
 type solver struct {
@@ -21,10 +25,16 @@ type symbol struct {
 }
 
 func sortName(ty sort) string {
-	if ty == integer {
+	switch ty {
+	case integer, clockInstant, bytePointer:
 		return "Int"
+	case textSort, bytesSort, readerHandle, readerPointer:
+		return "String"
+	case floating:
+		return "(_ FloatingPoint 11 53)"
+	default:
+		return "Bool"
 	}
-	return "Bool"
 }
 
 func smtProgram(args []term, definitions []definition) string {
@@ -57,12 +67,14 @@ func (s solver) run(ctx context.Context, script string) (string, error) {
 // query uses a second, isolated query only when a witness is requested after SAT.
 func (s solver) query(ctx context.Context, condition string, variables []symbol, actual []term) (bool, map[string]any, error) {
 	script := s.program
+	var decodedActual []term
 	if len(actual) != 0 {
 		variables = append([]symbol(nil), variables...)
 		for i, value := range actual {
 			name := "actual" + strconv.Itoa(i)
-			script += fmt.Sprintf("(define-fun %s () %s %s)\n", name, sortName(value.sort), value.code)
-			variables = append(variables, symbol{name, value.sort})
+			var proxy term
+			script, variables, proxy = actualValue(script, variables, name, value)
+			decodedActual = append(decodedActual, proxy)
 		}
 	}
 	script += "(assert " + condition + ")\n(check-sat)\n"
@@ -78,30 +90,59 @@ func (s solver) query(ctx context.Context, condition string, variables []symbol,
 			return true, map[string]any{}, nil
 		}
 		values, err := s.witness(ctx, script, variables)
-		return true, values, err
+		if err != nil {
+			return true, nil, err
+		}
+		for i, operand := range decodedActual {
+			values["actual"+strconv.Itoa(i)] = decodeTerm(operand, values)
+		}
+		return true, values, nil
 	default:
 		return false, nil, fmt.Errorf("Z3 could not decide the proof obligation: %s", result)
 	}
 }
 
-var modelValue = regexp.MustCompile(`\(([A-Za-z][A-Za-z0-9_]*)\s+(true|false|[0-9]+|\(-\s+[0-9]+\))\)`)
+func actualValue(script string, variables []symbol, name string, value term) (string, []symbol, term) {
+	if value.record == nil {
+		script += fmt.Sprintf("(define-fun %s () %s %s)\n", name, sortName(value.sort), value.code)
+		variables = append(variables, symbol{name, value.sort})
+		value.code = name
+		return script, variables, value
+	}
+	record := term{record: value.record, sort: recordSort}
+	for i, field := range value.fields {
+		var proxy term
+		script, variables, proxy = actualValue(script, variables, name+"f"+strconv.Itoa(i), field)
+		record.fields = append(record.fields, proxy)
+	}
+	return script, variables, record
+}
+
+var modelValue = regexp.MustCompile(`\(([A-Za-z][A-Za-z0-9_]*)\s+(true|false|[0-9]+|\(-\s+[0-9]+\)|"[^"]*")\)`)
 
 func (s solver) witness(ctx context.Context, script string, symbols []symbol) (map[string]any, error) {
 	names := make([]string, 0, len(symbols))
+	floatSymbols := make(map[string]string)
 	for _, variable := range symbols {
+		if variable.sort == floating {
+			name := variable.name + "Bits"
+			// IEEE NaN payloads need not be observable. Use a canonical
+			// payload rather than SMT's unspecified fp.to_ieee_bv for NaN.
+			bits := app("ite", app("fp.isNaN", variable.name), "#x7ff8000000000000", app("fp.to_ieee_bv", variable.name))
+			script += fmt.Sprintf("(define-fun %s () Int %s)\n", name, app("bv2int", bits))
+			names = append(names, name)
+			floatSymbols[name] = variable.name
+			continue
+		}
 		names = append(names, variable.name)
 	}
 	out, err := s.run(ctx, script+"(get-value ("+strings.Join(names, " ")+"))\n")
 	if err != nil {
 		return nil, err
 	}
-	decoded := make(map[string]any)
-	for _, match := range modelValue.FindAllStringSubmatch(out, -1) {
-		value, err := decodeModelValue(match[2])
-		if err != nil {
-			return nil, err
-		}
-		decoded[match[1]] = value
+	decoded, err := decodeWitness(out, floatSymbols)
+	if err != nil {
+		return nil, err
 	}
 	for _, variable := range symbols {
 		value, ok := decoded[variable.name]
@@ -121,12 +162,41 @@ func (s solver) witness(ctx context.Context, script string, symbols []symbol) (m
 	return decoded, nil
 }
 
+func decodeWitness(out string, floatSymbols map[string]string) (map[string]any, error) {
+	decoded := make(map[string]any)
+	for _, match := range modelValue.FindAllStringSubmatch(out, -1) {
+		if name, ok := floatSymbols[match[1]]; ok {
+			bits, err := strconv.ParseUint(match[2], 10, 64)
+			if err != nil {
+				return nil, err
+			}
+			decoded[name] = reportFloat(math.Float64frombits(bits))
+			continue
+		}
+		value, err := decodeModelValue(match[2])
+		if err != nil {
+			return nil, err
+		}
+		decoded[match[1]] = value
+	}
+	return decoded, nil
+}
+
 func decodeModelValue(value string) (any, error) {
+	if strings.HasPrefix(value, "\"") {
+		return decodeSMTString(value)
+	}
 	if value == "true" || value == "false" {
 		return value == "true", nil
 	}
 	if inner, ok := strings.CutPrefix(value, "(-"); ok {
 		value = "-" + strings.TrimSpace(strings.TrimSuffix(inner, ")"))
 	}
-	return strconv.ParseInt(value, 10, 64)
+	if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+		return n, nil
+	}
+	if _, ok := syntax.ParseInteger(value); ok {
+		return json.Number(value), nil
+	}
+	return nil, fmt.Errorf("invalid integer witness %q", value)
 }

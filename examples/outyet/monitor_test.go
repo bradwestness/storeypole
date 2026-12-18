@@ -37,7 +37,7 @@ func TestMonitorRetriesUntilPublished(t *testing.T) {
 	handler := state.handler()
 	assertStatus(t, handler, "Pending.\n")
 	ticks := make(chan time.Time)
-	done := startPoll(t, ctx, state, transport, ticks)
+	done := startPoll(ctx, t, state, transport, ticks)
 	for i, result := range results {
 		if i != 0 {
 			select {
@@ -46,14 +46,14 @@ func TestMonitorRetriesUntilPublished(t *testing.T) {
 				t.Fatal("poller stopped before retrying")
 			}
 		}
-		if method := receive(t, ctx, requests); method != http.MethodHead {
+		if method := receive(ctx, t, requests); method != http.MethodHead {
 			t.Fatalf("probe method = %s, want HEAD", method)
 		}
 		if result.status != http.StatusOK {
 			assertStatus(t, handler, "Pending.\n")
 		}
 	}
-	receive(t, ctx, done)
+	receive(ctx, t, done)
 	assertStatus(t, handler, "Published.\n")
 }
 
@@ -72,11 +72,11 @@ func TestMonitorCancelsInFlightProbe(t *testing.T) {
 	})
 
 	state := &monitor{}
-	done := startPoll(t, ctx, state, transport, make(chan time.Time))
-	receive(t, deadline, started)
+	done := startPoll(ctx, t, state, transport, make(chan time.Time))
+	receive(deadline, t, started)
 	cancel()
-	receive(t, deadline, canceled)
-	receive(t, deadline, done)
+	receive(deadline, t, canceled)
+	receive(deadline, t, done)
 	assertStatus(t, state.handler(), "Pending.\n")
 }
 
@@ -84,7 +84,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func startPoll(t *testing.T, ctx context.Context, state *monitor, transport http.RoundTripper, ticks <-chan time.Time) <-chan struct{} {
+func startPoll(ctx context.Context, t *testing.T, state *monitor, transport http.RoundTripper, ticks <-chan time.Time) <-chan struct{} {
 	t.Helper()
 	probe, err := newProbe("https://example.test/releases/v1")
 	if err != nil {
@@ -98,7 +98,7 @@ func startPoll(t *testing.T, ctx context.Context, state *monitor, transport http
 	return done
 }
 
-func receive[T any](t *testing.T, ctx context.Context, ch <-chan T) T {
+func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T {
 	t.Helper()
 	select {
 	case value := <-ch:
