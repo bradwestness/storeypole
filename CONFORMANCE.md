@@ -12,6 +12,8 @@ Storeypole implements part of VerifiedMark Core 0.2 through the upstream Go prof
 
 ## Verification evidence
 
+CI also runs the [upstream Go draft verdicts](https://github.com/bradwestness/verifiedmark/blob/d10c3c894cbd6cf7c515244761314a2a5e5c1d9f/conformance/go-verdicts.json) against a built Storeypole CLI. Every fixture has an expected verdict and stage, including the paired source and proof failures.
+
 ```sh
 go test -v -run 'TestCoreParserConformance|TestCoreASTMatchesPublishedSchema|TestVerificationOutputMatchesPublishedSchema' .
 go test -race ./...
