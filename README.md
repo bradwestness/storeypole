@@ -33,9 +33,12 @@ go tool storeypole verify --json ./examples/...
 
 The module path is `github.com/bradwestness/storeypole`, and the library entry point is `storeypole.Generate`.
 
-## Case study
+## Example apps
 
-[Outyet](examples/outyet/README.md) is a small `net/http` app that monitors a release URL. Its publication rule comes from a Markdown example table. An integration test drives the polling goroutine through retries and checks the HTTP handler's response.
+- [Outyet](examples/outyet/README.md) monitors a release URL. It specifies the publication rule and tests the poller and HTTP handler through deterministic integration tests.
+- [Stockroom](examples/stockroom/README.md) tracks inventory, reservations, and shipments using mutable record invariants.
+- [Dispatch](examples/dispatch/README.md) replays delivery jobs using a closed-world state machine, a linked retry policy, and inherited limits.
+- [Checkpoint](examples/checkpoint/README.md) saves and compares binary snapshots with virtual filesystem scenarios.
 
 ## Supported format
 

@@ -20,3 +20,5 @@ go tool storeypole verify --json ./examples/...
 ```
 
 Refund exercises conditional contracts, fuzz endpoint cases, and simulation replay. Outyet exercises a multi-call publication scenario. The Go integration tests cover positive and negative cases for interface refinement, linked imports, foreign attestations, expected failures, state machines, record mutation and aliasing, instruction budgets, and virtual clock, RNG, stdout, filesystem, database, and HTTP behavior.
+
+Stockroom proves the invariants and exact field changes of four inventory operations. Dispatch checks every state and event pair and verifies retry scheduling across a declared Go import, topology, and inherited limits. Checkpoint proves byte equality and tests replacement, empty snapshots, and binary content with the virtual filesystem. The command tests exercise JSON handling and real file I/O at the application boundary.

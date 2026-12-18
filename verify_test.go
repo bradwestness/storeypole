@@ -17,7 +17,9 @@ const identitySpec = "# sample\n\n## Behavior\n\n### `Value(x: i64) -> i64`\n\n"
 func TestVerifierExamples(t *testing.T) {
 	requireZ3(t)
 	report := storeypole.Verify(t.Context(), []string{"examples"}, storeypole.VerifyOptions{})
-	if !report.Passed || report.Summary.Specs != 2 || report.Summary.Examples != 14 || report.Summary.FuzzRuns != 10 || report.Summary.Simulations != 2 || report.Summary.Proofs == 0 {
+	summary := report.Summary
+	if !report.Passed || summary.Specs != 7 || summary.Examples != 59 || summary.Proofs == 0 ||
+		summary.StateMachines != 1 || summary.FuzzRuns != 30 || summary.Simulations != 2 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 }

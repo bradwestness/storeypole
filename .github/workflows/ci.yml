@@ -41,4 +41,9 @@ jobs:
       - run: go tool storeypole generate -check examples/outyet/observe.go.v.md
       - run: go tool storeypole generate -check internal/specfile/names.go.v.md
       - run: go tool storeypole generate -check internal/budget/instructions.go.v.md
+      - run: go tool storeypole generate -check examples/stockroom/inventory.go.v.md
+      - run: go tool storeypole generate -check examples/dispatch/workflow.go.v.md
+      - run: go tool storeypole generate -check examples/dispatch/plan.go.v.md
+      - run: go tool storeypole generate -check examples/dispatch/retry/delay.go.v.md
+      - run: go tool storeypole generate -check examples/checkpoint/snapshot.go.v.md
       - run: go tool storeypole verify --json ./examples/... ./internal/...
