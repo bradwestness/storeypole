@@ -116,6 +116,8 @@ th { background: #e7d7bd; font-weight: 500; }
 
 .footer { background: var(--ink); color: var(--light); border-top: 4px solid #955136; }
 .footer-inner { justify-content: space-between; gap: 1.25rem; padding-block: 1.65rem; }
+.footer-project { display: flex; flex-wrap: wrap; align-items: baseline; gap: .4rem .75rem; }
+.byline { color: #e8d7c7; font-size: .96rem; text-underline-offset: .2em; }
 .footer nav { gap: .55rem 1.35rem; flex-wrap: wrap; font-size: .96rem; color: #e8d7c7; }
 
 @media (max-width: 800px) {

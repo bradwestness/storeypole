@@ -1,6 +1,6 @@
 # Storeypole
 
-[Project site](https://storeypole.westness.cc/)
+[Project site](https://storeypole.westness.cc/) · [Wiki](https://github.com/bradwestness/storeypole/wiki)
 
 Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verifiedmark)-style executable Markdown. It pairs a `*.go.v.md` specification with ordinary Go source, generates native tests, and verifies the supported [draft Go profile](profiles/go.md) using the Go type checker, SSA, and Z3. Checked packages have zero Storeypole runtime dependencies.
 

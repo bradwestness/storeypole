@@ -7,6 +7,7 @@ Storeypole pairs `*.go.v.md` specifications with ordinary Go source. Run the CLI
 - The root `storeypole` package owns parsing, test generation, and verification. `cmd/storeypole` owns the CLI and generated file handling.
 - `examples/refund` is the smallest runnable spec and is the quick-start example.
 - `examples/outyet` is the case study. Its publication rule is spec-driven, and its poller and HTTP handler are exercised by deterministic integration tests.
+- `docs/` is the source for the GitHub Wiki. Edit Markdown here and let the Publish Wiki workflow mirror the files after a merge to `main`.
 
 ## Engineering invariants
 
