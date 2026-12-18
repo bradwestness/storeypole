@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/bradwestness/storeypole/internal/specfile"
 	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
@@ -15,7 +16,7 @@ func (w *dependencyWorkspace) resolveImport(file specFile, importSpec specImport
 	if err != nil {
 		return dependencyDiagnostic(file.path, importSpec.line, err.Error())
 	}
-	if !isSpec(filepath.Base(targetPath)) {
+	if !specfile.IsLeaf(filepath.Base(targetPath)) {
 		return w.resolveForeign(file, importSpec, root, targetPath)
 	}
 	target, diagnostic := w.load(targetPath)

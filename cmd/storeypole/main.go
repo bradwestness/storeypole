@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/bradwestness/storeypole"
+	"github.com/bradwestness/storeypole/internal/specfile"
 )
 
 const usage = "usage: storeypole generate [-check] <file.go.v.md>\n       storeypole parse [-json] <file.v.md>\n       storeypole verify [-json] [-z3 path] <file.go.v.md | directory>..."
@@ -97,7 +98,7 @@ func parseSpec(args []string, stdout, stderr io.Writer) error {
 
 func parsePath(path string) (storeypole.ASTReport, error) {
 	goSpec := strings.HasSuffix(path, ".go.v.md")
-	manifest := strings.HasPrefix(filepath.Base(path), "_")
+	manifest := specfile.IsManifest(filepath.Base(path))
 	if goSpec && !manifest {
 		return storeypole.ParseGoFile(path), nil
 	}

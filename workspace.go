@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/bradwestness/storeypole/internal/specfile"
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/ssa"
 )
@@ -77,7 +78,7 @@ func collectSpecs(path string, seen map[string]bool) error {
 	if info.IsDir() {
 		return walkSpecs(absolute, seen)
 	}
-	if !isSpec(info.Name()) {
+	if !specfile.IsLeaf(info.Name()) {
 		return fmt.Errorf("%s: expected a .go.v.md spec or directory", display(absolute))
 	}
 	peers, err := filepath.Glob(filepath.Join(filepath.Dir(absolute), "*.go.v.md"))
@@ -85,7 +86,7 @@ func collectSpecs(path string, seen map[string]bool) error {
 		return err
 	}
 	for _, peer := range peers {
-		if isSpec(filepath.Base(peer)) {
+		if specfile.IsLeaf(filepath.Base(peer)) {
 			seen[peer] = true
 		}
 	}
@@ -101,15 +102,11 @@ func walkSpecs(dir string, seen map[string]bool) error {
 		if item.IsDir() && path != dir && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "vendor" || name == "testdata") {
 			return filepath.SkipDir
 		}
-		if !item.IsDir() && isSpec(name) {
+		if !item.IsDir() && specfile.IsLeaf(name) {
 			seen[path] = true
 		}
 		return nil
 	})
-}
-
-func isSpec(name string) bool {
-	return !strings.HasPrefix(name, ".") && !isManifest(name) && strings.HasSuffix(name, ".go.v.md")
 }
 
 func loadPackage(ctx context.Context, dir string, fset *token.FileSet) (*packages.Package, *ssa.Package, error) {

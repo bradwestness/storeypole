@@ -6,7 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+
+	"github.com/bradwestness/storeypole/internal/specfile"
 )
 
 type manifestCeiling struct {
@@ -34,10 +35,6 @@ func (parent manifestCeiling) narrowPermissions(policy goPolicy) (manifestCeilin
 		return next, fmt.Errorf("permission directive widens the ancestor ceiling by allowing %s", excess)
 	}
 	return next, nil
-}
-
-func isManifest(name string) bool {
-	return strings.HasPrefix(name, "_") && strings.HasSuffix(name, ".go.v.md")
 }
 
 func parseManifest(r io.Reader) (specification, error) {
@@ -178,7 +175,7 @@ func manifestInDirectory(dir string, items []os.DirEntry) (string, bool, error) 
 		switch {
 		case item.Name() == "go.mod" && !item.IsDir():
 			module = true
-		case isManifest(item.Name()):
+		case specfile.IsManifest(item.Name()):
 			if path != "" {
 				return "", false, fmt.Errorf("multiple Go directory manifests in %s", display(dir))
 			}

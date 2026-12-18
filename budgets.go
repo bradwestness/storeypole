@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/bradwestness/storeypole/internal/budget"
 	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
@@ -52,7 +53,7 @@ func (p *goPolicy) limit(line syntax.Line, key, text string) error {
 }
 
 func narrowerInstructions(child, parent int) bool {
-	return parent == 0 || (child > 0 && child <= parent)
+	return budget.Narrows(int64(child), int64(parent))
 }
 
 type proofBudget struct {
