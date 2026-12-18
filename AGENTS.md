@@ -6,6 +6,7 @@ Storeypole pairs `*.go.v.md` specifications with ordinary Go source. Run the CLI
 
 - The root `storeypole` package owns the public API, Go binding, test generation, and verification. `cmd/storeypole` owns the CLI and generated file handling.
 - `internal/syntax` owns portable VerifiedMark Core parsing. `internal/attestation` owns report schema validation and content digest checks.
+- `internal/specfile` and `internal/budget` pair spec discovery rules and instruction-budget narrowing with VerifiedMark specs.
 - `examples/refund` is the smallest runnable spec and is the quick-start example.
 - `examples/outyet` is the case study. Its publication rule is spec-driven, and its poller and HTTP handler are exercised by deterministic integration tests.
 - `docs/` is the source for the GitHub Wiki. Edit Markdown here and let the Publish Wiki workflow mirror the files after a merge to `main`.
@@ -42,7 +43,9 @@ go vet ./...
 go test -race ./...
 go tool storeypole generate -check examples/refund/refund.go.v.md
 go tool storeypole generate -check examples/outyet/observe.go.v.md
-go tool storeypole verify --json ./examples/...
+go tool storeypole generate -check internal/specfile/names.go.v.md
+go tool storeypole generate -check internal/budget/instructions.go.v.md
+go tool storeypole verify --json ./examples/... ./internal/...
 ```
 
 CI pins the `golangci-lint` version in `.github/workflows/ci.yml`. Checker settings live in `.golangci.yml`.

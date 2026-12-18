@@ -45,4 +45,6 @@ Reports use the `verifiedmark-report/0.2` shape and mark the supported profile a
 
 ## Development checks
 
+Storeypole's [spec discovery rules](internal/specfile/names.go.v.md) and [instruction-budget comparison](internal/budget/instructions.go.v.md) have paired specifications. CI checks their generated tests and verifies their contracts alongside the examples.
+
 Run `golangci-lint run` with v2.16.0, the version pinned in CI. The configuration enables Staticcheck, the standard Go analyzers, and selected Revive rules. It caps cyclomatic complexity at 15, cognitive complexity at 20, and production function length at 100 lines excluding comments or 55 statements. `bash scripts/check-size.sh` enforces 500 lines per hand-written Go file. [Lint configuration](.golangci.yml)

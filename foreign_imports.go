@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/bradwestness/storeypole/internal/attestation"
+	"github.com/bradwestness/storeypole/internal/specfile"
 	"github.com/bradwestness/storeypole/internal/syntax"
 )
 
@@ -52,7 +53,7 @@ func (w *dependencyWorkspace) resolveForeign(importer specFile, spec specImport,
 		if err != nil {
 			return dependencyDiagnostic(target, child.line, err.Error())
 		}
-		if isSpec(filepath.Base(path)) {
+		if specfile.IsLeaf(filepath.Base(path)) {
 			if d := w.resolveImport(file, child); d != nil {
 				return d
 			}
