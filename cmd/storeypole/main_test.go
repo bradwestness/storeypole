@@ -1,11 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bradwestness/storeypole"
 )
 
 func TestGenerateAndCheck(t *testing.T) {
@@ -33,6 +40,35 @@ func TestGenerateAndCheck(t *testing.T) {
 	contents, err := os.ReadFile(output)
 	if err != nil || string(contents) != "package answer\n" {
 		t.Fatalf("hand-written file changed: %q, %v", contents, err)
+	}
+}
+
+func TestVerifyCLIWithAttestationsBundle(t *testing.T) {
+	if _, err := exec.LookPath("z3"); err != nil {
+		t.Skip("Z3 is not installed")
+	}
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "go.mod"), "module example.com/bundle\n\ngo 1.24.0\n")
+	writeFile(t, filepath.Join(dir, "sample.go"), "package sample\nfunc Value(x int64) int64 { return x }\n")
+	specText := "# sample\n## Imports\n- `calc.py.v.md`\n## Behavior\n### `Value(x: i64) -> i64`\n- Returns `result == x`\n"
+	writeFile(t, filepath.Join(dir, "sample.go.v.md"), specText)
+	foreignText := "# calc\n## Permissions\n- Only: `pure`\n## Behavior\n### `calc(x: i64) -> i64`\n- Returns `result == x`\n"
+	writeFile(t, filepath.Join(dir, "calc.py.v.md"), foreignText)
+	bundle := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","passed":true,"diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.2","profile":"verifiedmark-python/0.1","passed":true,"diagnostics":[],"digests":{"calc.py.v.md":"sha256:%x"}}]}`, sha256.Sum256([]byte(foreignText)))
+	bundlePath := filepath.Join(dir, "receipts.json")
+	writeFile(t, bundlePath, bundle)
+
+	var stdout, stderr bytes.Buffer
+	if err := run([]string{"verify", "--json", "--attestations", bundlePath, filepath.Join(dir, "sample.go.v.md")}, &stdout, &stderr); err != nil {
+		t.Fatalf("verify with attestations failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+	}
+	var report storeypole.Report
+	if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(specText)))
+	if !report.Passed || report.Digests["sample.go.v.md"] != wantDigest {
+		t.Fatalf("unexpected CLI report: %+v", report)
 	}
 }
 

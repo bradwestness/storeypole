@@ -12,6 +12,7 @@ import (
 
 type dependencyWorkspace struct {
 	fset         *token.FileSet
+	attestations []byte
 	skippedTests map[string]bool
 	files        map[string]specFile
 	foreign      map[string]specFile
@@ -19,7 +20,7 @@ type dependencyWorkspace struct {
 	catalogs     map[string]map[string][]string
 	refinements  map[string][]refinementRequest
 	importGraph  map[string][]dependencyEdge
-	goImports    map[string]map[string]bool
+	goImports    map[string]map[allowedImport]bool
 }
 
 type dependencyEdge struct {
@@ -29,12 +30,12 @@ type dependencyEdge struct {
 	caps   capabilitySet
 }
 
-func newDependencies(selected []string) *dependencyWorkspace {
+func newDependencies(selected []string, attestations []byte) *dependencyWorkspace {
 	return &dependencyWorkspace{
-		fset: token.NewFileSet(), skippedTests: make(map[string]bool),
+		fset: token.NewFileSet(), attestations: attestations, skippedTests: make(map[string]bool),
 		files: make(map[string]specFile), foreign: make(map[string]specFile), selected: slices.Clone(selected),
 		catalogs:    make(map[string]map[string][]string),
-		refinements: make(map[string][]refinementRequest), importGraph: make(map[string][]dependencyEdge), goImports: make(map[string]map[string]bool),
+		refinements: make(map[string][]refinementRequest), importGraph: make(map[string][]dependencyEdge), goImports: make(map[string]map[allowedImport]bool),
 	}
 }
 
@@ -42,17 +43,46 @@ func (w *dependencyWorkspace) load(path string) (specFile, *Diagnostic) {
 	if cached, ok := w.files[path]; ok {
 		return cached, nil
 	}
-	spec, diagnostic := readSpec(path)
+	spec, digest, diagnostic := readSpec(path)
 	if diagnostic != nil {
-		return specFile{path: path, spec: spec}, diagnostic
+		return specFile{path: path, digest: digest, spec: spec}, diagnostic
 	}
-	files := []specFile{{path: path, spec: spec}}
+	files := []specFile{{path: path, digest: digest, spec: spec}}
 	if d := applyManifests(filepath.Dir(path), files); d != nil {
 		return files[0], d
 	}
 	file := files[0]
 	w.files[path] = file
 	return file, nil
+}
+
+func (w *dependencyWorkspace) populateDigests(report *Report) {
+	if len(w.selected) == 0 {
+		return
+	}
+	digests := make(map[string]string, len(w.selected))
+	for _, path := range w.selected {
+		if file, ok := w.files[path]; ok && file.digest != "" {
+			digests[digestKey(path)] = file.digest
+		}
+	}
+	if len(digests) != 0 {
+		report.Digests = digests
+	}
+}
+
+func digestKey(path string) string {
+	if cwd, err := os.Getwd(); err == nil && isWithin(cwd, path) {
+		if rel, err := filepath.Rel(cwd, path); err == nil {
+			return filepath.ToSlash(rel)
+		}
+	}
+	if root := dependencyRoot(filepath.Dir(path)); isWithin(root, path) {
+		if rel, err := filepath.Rel(root, path); err == nil {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return filepath.Base(path)
 }
 
 func (w *dependencyWorkspace) loadSelected(report *Report) {

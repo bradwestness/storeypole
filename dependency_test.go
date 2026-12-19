@@ -170,3 +170,83 @@ func (Percent) Charge(amount int64) bool { return amount > 0 }
 		t.Fatalf("named interface binding failed: %+v", report)
 	}
 }
+
+func TestForeignImportProfilesAndAttestationBundle(t *testing.T) {
+	requireZ3(t)
+	cases := []struct {
+		file    string
+		profile string
+	}{
+		{"calc.py.v.md", "verifiedmark-python/0.1"},
+		{"calc.ts.v.md", "verifiedmark-ts/0.1"},
+		{"calc.trn.v.md", "verifiedmark-wasm/0.2"},
+	}
+	const foreign = "# calc\n## Permissions\n- Only: `pure`\n## Behavior\n### `step(x: i64) -> i64`\n- Returns `result == x`\n"
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			consumer := strings.Replace(identitySpec, "## Behavior", "## Imports\n- `"+tc.file+"`\n## Behavior", 1)
+			dir := samplePackage(t, consumer, "func Value(x int64) int64 { return x }")
+			writeDependencySpec(t, dir, tc.file, foreign)
+			bundle := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","passed":true,"diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.2","profile":%q,"passed":true,"diagnostics":[],"digests":{%q:"sha256:%x"}}]}`, tc.profile, tc.file, sha256.Sum256([]byte(foreign)))
+			bundlePath := filepath.Join(dir, "bundle.json")
+			writeDependencySpec(t, dir, "bundle.json", bundle)
+			if report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{Attestations: bundlePath}); !report.Passed {
+				t.Fatalf("foreign import %s with bundle failed: %+v", tc.file, report)
+			}
+			tampered := strings.Replace(bundle, fmt.Sprintf("%x", sha256.Sum256([]byte(foreign))), strings.Repeat("0", 64), 1)
+			writeDependencySpec(t, dir, "bundle.json", tampered)
+			rejected(t, storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{Attestations: bundlePath}), "dependencies")
+		})
+	}
+}
+
+func TestCrossPackageMethodLinkingAndInterfaceBinding(t *testing.T) {
+	requireZ3(t)
+	methodsSpec := "# payments/methods\n## Implements\n- `Fixed` : `payments/gateway`\n- `Percent` : `payments/gateway`\n" +
+		"## Invariants\n- `Account`: `Balance >= 0`\n## Behavior\n" +
+		"### `Fixed::Charge(self: Fixed, amount: i64) -> bool`\n- Returns `result == (amount > 0)`\n" +
+		"### `Percent::Charge(self: Percent, amount: i64) -> bool`\n- Returns `result == (amount > 0)`\n" +
+		"### `Account::Deposit(a: mut Account, amount: i64) -> unit`\n- Given `amount >= 0`\n- Given `a.Balance <= 1000 - amount`\n" +
+		"- Returns `a.Balance == old(a.Balance) + amount`\n"
+	methodsCode := `package methods
+type Fixed struct { Policy int64 }
+type Percent struct { Policy int64 }
+type Account struct { Balance int64 }
+func (Fixed) Charge(amount int64) bool { return amount > 0 }
+func (Percent) Charge(amount int64) bool { return amount > 0 }
+func (a *Account) Deposit(amount int64) { a.Balance += amount }
+`
+	consumerSpec := "# consumer\n## Imports\n- `interfaces/gateway.go.v.md`\n## Behavior\n" +
+		"### `Pay(amount: i64) -> bool`\n- Given `amount > 0`\n- Returns `result`\n" +
+		"#### Scenario: charge via bound method\n- When `Pay(5)`\n- Then `returns == true`\n"
+	consumerCode := `import "example.com/sample/methods"
+func Pay(amount int64) bool {
+	f := methods.Fixed{Policy: 1}
+	return f.Charge(amount)
+}`
+	dir := samplePackage(t, consumerSpec, consumerCode)
+	writeDependencySpec(t, dir, "interfaces/gateway.go.v.md", gateway)
+	writeDependencySpec(t, dir, "methods/methods.go", methodsCode)
+	writeDependencySpec(t, dir, "methods/methods.go.v.md", methodsSpec)
+	writeDependencySpec(t, dir, "_policy.go.v.md", "# bindings\n## Bindings\n- `payments/gateway` = `payments/methods::Fixed`\n")
+
+	if report := storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{}); !report.Passed {
+		t.Fatalf("cross-package bound method call failed: %+v", report)
+	}
+
+	// Calling the unbound Percent::Charge through the Fixed binding must fail closed at capabilities.
+	wrongCode := strings.Replace(consumerCode, "methods.Fixed{Policy: 1}", "methods.Percent{Policy: 1}", 1)
+	writeDependencySpec(t, dir, "sample.go", "package sample\n"+wrongCode+"\n")
+	rejected(t, storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{}), "capabilities")
+
+	// Direct import allows mutable pointer receiver method calls across packages.
+	mutSpec := "# mutconsumer\n## Imports\n- `methods/methods.go.v.md`\n## Behavior\n" +
+		"### `Fund(amount: i64) -> i64`\n- Given `0 <= amount <= 100`\n- Returns `result == amount`\n" +
+		"#### Scenario: deposit via imported mut method\n- When `Fund(25)`\n- Then `returns == 25`\n"
+	mutCode := "package sample\nimport \"example.com/sample/methods\"\nfunc Fund(amount int64) int64 {\n\tvar a methods.Account\n\ta.Deposit(amount)\n\treturn a.Balance\n}\n"
+	writeDependencySpec(t, dir, "sample.go.v.md", mutSpec)
+	writeDependencySpec(t, dir, "sample.go", mutCode)
+	if report := storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{}); !report.Passed {
+		t.Fatalf("cross-package mutable method call failed: %+v", report)
+	}
+}

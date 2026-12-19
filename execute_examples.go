@@ -40,7 +40,7 @@ func concreteExample(e entry, row example) ([]concreteValue, []concreteValue, er
 	_, types := tableColumns(e.function)
 	values := make([]concreteValue, 0, len(types))
 	for i, ty := range types {
-		value, err := e.exampleLiteral(ty, row.values[i])
+		value, err := e.exampleLiteral(ty, row.values[i], row.raw[i])
 		if err != nil {
 			return nil, nil, err
 		}
@@ -69,13 +69,21 @@ func callsMatch(actual, expected []concreteValue) bool {
 	return true
 }
 
-func (e entry) exampleLiteral(ty, text string) (concreteValue, error) {
+func (e entry) exampleLiteral(ty, text, raw string) (concreteValue, error) {
 	if e.records[strings.TrimPrefix(ty, "*")] != nil {
-		expr, err := syntax.ParseExpr(strings.TrimPrefix(text, "&"))
+		source := raw
+		if source == "" {
+			source = strings.TrimPrefix(text, "&")
+		}
+		expr, err := syntax.ParseExpr(source)
 		if err != nil {
 			return concreteValue{}, err
 		}
-		return (concreteScope{records: e.records}).value(expr)
+		names, err := executableNames(e)
+		if err != nil {
+			return concreteValue{}, err
+		}
+		return (concreteScope{records: e.records, names: names}).value(expr)
 	}
 	switch ty {
 	case "string":

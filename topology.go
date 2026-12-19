@@ -2,7 +2,6 @@ package storeypole
 
 import (
 	"fmt"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -61,7 +60,12 @@ func (w *dependencyWorkspace) checkImportCycles() *Diagnostic {
 
 func (w *dependencyWorkspace) cycleEdges(path string) []dependencyEdge {
 	edges := slices.Clone(w.importGraph[path])
-	for _, target := range slices.Sorted(maps.Keys(w.goImports[path])) {
+	targets := make([]string, 0, len(w.goImports[path]))
+	for target := range w.goImports[path] {
+		targets = append(targets, target.spec)
+	}
+	slices.Sort(targets)
+	for _, target := range slices.Compact(targets) {
 		edges = append(edges, dependencyEdge{target: target})
 	}
 	return edges

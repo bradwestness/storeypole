@@ -35,7 +35,7 @@ func (w *dependencyWorkspace) resolveForeign(importer specFile, spec specImport,
 	if err := foreignBoundary(model); err != nil {
 		return dependencyDiagnostic(importer.path, spec.line, err.Error())
 	}
-	if err := verifyAttestation(root, target, profile, source); err != nil {
+	if err := verifyAttestation(root, target, profile, source, w.attestations); err != nil {
 		return dependencyDiagnostic(importer.path, spec.line, err.Error())
 	}
 	caps, err := foreignPermissions(root, target, PermissionAST(model.Permissions))
@@ -135,25 +135,56 @@ func foreignManifest(root, dir, extension string) (PermissionAST, error) {
 
 func foreignProfile(path string) string {
 	switch {
-	case strings.HasSuffix(path, ".wasm.v.md"):
+	case strings.HasSuffix(path, ".wasm.v.md"), strings.HasSuffix(path, ".trn.v.md"):
 		return "verifiedmark-wasm/0.2"
 	case strings.HasSuffix(path, ".rs.v.md"):
 		return "verifiedmark-rust/0.2"
 	case strings.HasSuffix(path, ".cs.v.md"):
 		return "verifiedmark-dotnet/0.2"
+	case strings.HasSuffix(path, ".py.v.md"):
+		return "verifiedmark-python/0.1"
+	case strings.HasSuffix(path, ".ts.v.md"):
+		return "verifiedmark-ts/0.1"
 	default:
 		return ""
 	}
 }
 
-func verifyAttestation(root, path, profile string, source []byte) error {
+func attestationKeys(root, path string) []string {
+	var keys []string
+	add := func(k string) {
+		if k != "" && !slices.Contains(keys, k) {
+			keys = append(keys, k)
+		}
+	}
+	if relative, err := filepath.Rel(root, path); err == nil {
+		add(filepath.ToSlash(relative))
+	}
+	if key := digestKey(path); key != "" {
+		add(key)
+	}
+	add(filepath.Base(path))
+	return keys
+}
+
+func verifyAttestation(root, path, profile string, source, bundleData []byte) error {
+	keys := attestationKeys(root, path)
+	if len(bundleData) != 0 {
+		bundle, err := attestation.ParseBundle(bundleData)
+		if err != nil {
+			return fmt.Errorf("attestation bundle for %s: %w", display(path), err)
+		}
+		matched, err := bundle.Check(profile, keys, source)
+		if err != nil {
+			return fmt.Errorf("attestation bundle for %s: %w", display(path), err)
+		}
+		if matched {
+			return nil
+		}
+	}
 	data, err := readConfinedFile(root, path+".verified.json")
 	if err != nil {
 		return fmt.Errorf("attestation for %s: %w", display(path), err)
-	}
-	keys := []string{filepath.Base(path)}
-	if relative, err := filepath.Rel(root, path); err == nil {
-		keys = []string{filepath.ToSlash(relative), filepath.Base(path)}
 	}
 	if err := attestation.Verify(data, profile, keys, source); err != nil {
 		return fmt.Errorf("attestation for %s: %w", display(path), err)

@@ -26,7 +26,7 @@ func (w *dependencyWorkspace) resolveImport(file specFile, importSpec specImport
 	if !narrowerInstructions(target.maxInstructions, file.maxInstructions) {
 		return dependencyDiagnostic(file.path, importSpec.line, fmt.Sprintf("import %s widens the instruction budget", target.spec.name))
 	}
-	impl := target.path
+	impl := allowedImport{spec: target.path}
 	if target.spec.kind == "interface" {
 		bound, diagnostic := w.requireBinding(file, target, importSpec.line)
 		if diagnostic != nil {
@@ -38,7 +38,7 @@ func (w *dependencyWorkspace) resolveImport(file specFile, importSpec specImport
 		return diagnostic
 	}
 	if w.goImports[file.path] == nil {
-		w.goImports[file.path] = make(map[string]bool)
+		w.goImports[file.path] = make(map[allowedImport]bool)
 	}
 	w.goImports[file.path][impl] = true
 	return w.selectPath(target.path)
@@ -70,19 +70,19 @@ func confinedImport(root, source, relative string) (string, error) {
 	return target, nil
 }
 
-func (w *dependencyWorkspace) requireBinding(file, iface specFile, line int) (string, *Diagnostic) {
+func (w *dependencyWorkspace) requireBinding(file, iface specFile, line int) (allowedImport, *Diagnostic) {
 	for i := len(file.bindings) - 1; i >= 0; i-- {
 		binding := file.bindings[i]
 		if iface.spec.name == binding.name {
 			if d := w.resolveBinding(binding); d != nil {
-				return "", d
+				return allowedImport{}, d
 			}
-			module, _ := bindingImplementation(binding.implementation)
+			module, receiver := bindingImplementation(binding.implementation)
 			target, d := w.named(binding.source, module, "behavior", binding.line)
-			return target.path, d
+			return allowedImport{spec: target.path, receiver: receiver}, d
 		}
 	}
-	return "", dependencyDiagnostic(file.path, line, fmt.Sprintf("unbound interface %s", iface.spec.name))
+	return allowedImport{}, dependencyDiagnostic(file.path, line, fmt.Sprintf("unbound interface %s", iface.spec.name))
 }
 
 func (w *dependencyWorkspace) addImportEdge(file specFile, path, name string, caps capabilitySet, spec specImport) *Diagnostic {

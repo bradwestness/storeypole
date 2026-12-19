@@ -22,7 +22,7 @@ func recordForType(entries map[*ssa.Function]entry, ty types.Type) *recordDefini
 	}
 	for _, e := range entries {
 		record := e.records[named.Obj().Name()]
-		if record != nil && record.goType == named {
+		if record != nil && sameNamedType(record.goType, named) {
 			return record
 		}
 	}
@@ -30,8 +30,8 @@ func recordForType(entries map[*ssa.Function]entry, ty types.Type) *recordDefini
 }
 
 func (l *lowering) recordAllocation(f frame, node *ssa.Alloc) (term, error) {
-	if node.Heap {
-		return term{}, fmt.Errorf("heap allocation of a Go record is unsupported")
+	if isPointerError(node.Type()) {
+		return term{code: "true", sort: errorPointer}, nil
 	}
 	pointer, ok := node.Type().Underlying().(*types.Pointer)
 	if !ok {
@@ -39,6 +39,9 @@ func (l *lowering) recordAllocation(f frame, node *ssa.Alloc) (term, error) {
 	}
 	record := recordForType(l.entries, pointer.Elem())
 	if record == nil {
+		if !node.Heap && implementsError(pointer.Elem()) {
+			return term{code: "true", sort: errorValuePointer}, nil
+		}
 		return term{}, fmt.Errorf("unsupported local allocation of %s", pointer.Elem())
 	}
 	f.memory[node] = zeroSymbolicRecord(record)
@@ -47,6 +50,9 @@ func (l *lowering) recordAllocation(f frame, node *ssa.Alloc) (term, error) {
 
 func (f frame) fieldAddress(value ssa.Value, index int) (term, error) {
 	pointer, err := f.value(value)
+	if err == nil && (pointer.sort == errorPointer || pointer.sort == errorValuePointer) {
+		return term{sort: errorFieldPointer}, nil
+	}
 	if err != nil || pointer.address == nil {
 		return term{}, fmt.Errorf("unsupported record field address")
 	}
@@ -78,6 +84,10 @@ func symbolicFieldAt(value term, indices []int) (term, error) {
 
 func (f frame) store(node *ssa.Store) error {
 	target, err := f.value(node.Addr)
+	if err == nil && target.sort == errorFieldPointer {
+		_, err = f.value(node.Val)
+		return err
+	}
 	if err != nil || target.address == nil {
 		return fmt.Errorf("unsupported memory write")
 	}
@@ -93,6 +103,9 @@ func (f frame) store(node *ssa.Store) error {
 
 func symbolicFieldSet(record term, indices []int, value term) term {
 	if len(indices) == 0 {
+		if value.enum == nil {
+			value.enum = record.enum
+		}
 		return value
 	}
 	record.fields = slices.Clone(record.fields)
@@ -130,12 +143,12 @@ func zeroSymbolicRecord(record *recordDefinition) term {
 		switch field.kind {
 		case boolean:
 			code = "false"
-		case textSort:
+		case textSort, bytesSort:
 			code = smtBytes("")
 		case floating:
 			code = fpCode(0)
 		}
-		value := term{code: code, sort: field.kind, bits: field.bits}
+		value := term{code: code, sort: field.kind, bits: field.bits, enum: field.enum}
 		if field.nested != nil {
 			value = zeroSymbolicRecord(field.nested)
 		}

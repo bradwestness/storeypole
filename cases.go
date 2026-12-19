@@ -23,19 +23,9 @@ func (d *document) scalarCase(fn function, names, types []string) (example, erro
 		columns[name] = i
 	}
 	for strings.HasPrefix(d.peek(), "-") {
-		binding := caseBinding.FindStringSubmatch(d.peek())
-		if binding == nil {
-			return example{}, d.errorf("expected a scalar case binding, got %q", d.peek())
-		}
-		i, known := columns[binding[1]]
-		if !known || row.values[i] != "" {
-			return example{}, d.errorf("unknown or duplicate case binding %q", binding[1])
-		}
-		value, raw, err := d.caseValue(fn, types[i], binding[2], i < len(fn.params))
-		if err != nil {
+		if err := d.caseEntry(&row, fn, columns, types); err != nil {
 			return example{}, err
 		}
-		row.values[i], row.raw[i] = value, raw
 		d.skipBlank()
 	}
 	for i, cell := range row.values {
@@ -44,6 +34,57 @@ func (d *document) scalarCase(fn function, names, types []string) (example, erro
 		}
 	}
 	return row, nil
+}
+
+func (d *document) caseEntry(row *example, fn function, columns map[string]int, types []string) error {
+	binding := caseBinding.FindStringSubmatch(d.peek())
+	if binding == nil {
+		return d.errorf("expected a scalar case binding, got %q", d.peek())
+	}
+	key, cell := binding[1], binding[2]
+	if key == "seed" || key == "stdout" {
+		return d.caseMetadata(row, fn, key, cell)
+	}
+	i, known := columns[key]
+	if !known || row.values[i] != "" {
+		return d.errorf("unknown or duplicate case binding %q", key)
+	}
+	value, raw, err := d.caseValue(fn, types[i], cell, i < len(fn.params))
+	if err != nil {
+		return err
+	}
+	row.values[i], row.raw[i] = value, raw
+	return nil
+}
+
+func (d *document) caseMetadata(row *example, fn function, key, cell string) error {
+	if key == "seed" {
+		if row.seed != nil || cell == "" {
+			return d.errorf("duplicate or invalid case seed binding")
+		}
+		text := exampleConstant(cell, "int64", fn.constants)
+		n, err := syntax.ParseSigned(text, 64)
+		if err != nil || n < 0 {
+			return d.errorf("example seed must be a non-negative signed 64-bit integer")
+		}
+		seed := uint64(n)
+		row.seed = &seed
+		d.next++
+		return nil
+	}
+	if row.stdout != nil {
+		return d.errorf("duplicate case binding %q", key)
+	}
+	literal, _, err := d.caseValue(fn, "string", cell, false)
+	if err != nil {
+		return err
+	}
+	text, err := strconv.Unquote(literal)
+	if err != nil {
+		return err
+	}
+	row.stdout = &text
+	return nil
 }
 
 func (d *document) caseValue(fn function, typ, cell string, input bool) (string, string, error) {

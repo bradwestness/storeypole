@@ -22,7 +22,10 @@ type concreteRun struct {
 	environment *virtualHost
 }
 
-type concreteFrame map[ssa.Value][]concreteValue
+type concreteFrame struct {
+	values  map[ssa.Value][]concreteValue
+	entries map[*ssa.Function]entry
+}
 
 type invocation struct {
 	target string
@@ -73,9 +76,9 @@ func (r *concreteRun) function(fn *ssa.Function, args []concreteValue, overflow 
 	r.active[fn] = true
 	defer delete(r.active, fn)
 
-	frame := make(concreteFrame, len(args))
+	frame := concreteFrame{values: make(map[ssa.Value][]concreteValue, len(args)), entries: r.entries}
 	for i, param := range fn.Params {
-		frame[param] = []concreteValue{args[i]}
+		frame.values[param] = []concreteValue{args[i]}
 	}
 	current := fn.Blocks[0]
 	var previous *ssa.BasicBlock
@@ -129,12 +132,12 @@ func (r *concreteRun) block(frame concreteFrame, block, previous *ssa.BasicBlock
 }
 
 func (f concreteFrame) phis(block, previous *ssa.BasicBlock) (int, error) {
-	values := make(concreteFrame)
+	values := make(map[ssa.Value][]concreteValue)
 	for i, inst := range block.Instrs {
 		phi, ok := inst.(*ssa.Phi)
 		if !ok {
 			for node, value := range values {
-				f[node] = value
+				f.values[node] = value
 			}
 			return i, nil
 		}
@@ -158,7 +161,7 @@ func (r *concreteRun) assign(frame concreteFrame, inst ssa.Instruction, overflow
 	}
 	if alloc, ok := inst.(*ssa.Alloc); ok {
 		value, err := r.allocRecord(alloc)
-		frame[alloc] = []concreteValue{value}
+		frame.values[alloc] = []concreteValue{value}
 		return err
 	}
 	value, ok := inst.(ssa.Value)
@@ -167,12 +170,12 @@ func (r *concreteRun) assign(frame concreteFrame, inst ssa.Instruction, overflow
 	}
 	if call, ok := inst.(*ssa.Call); ok {
 		values, err := r.call(frame, call.Common(), overflow)
-		frame[value] = values
+		frame.values[value] = values
 		return err
 	}
 	result, err := frame.scalar(inst, overflow == checkedOverflow)
 	if err == nil {
-		frame[value] = []concreteValue{result}
+		frame.values[value] = []concreteValue{result}
 	}
 	return err
 }
@@ -199,20 +202,27 @@ func (f concreteFrame) scalar(inst ssa.Instruction, checked bool) (concreteValue
 	case *ssa.Convert:
 		return f.convertSSA(node, checked)
 	case *ssa.MakeInterface:
-		if boxesTypedNilError(node) {
-			return concreteValue{data: concreteError("")}, nil
-		}
-		return f.value(node.X)
+		return f.boxInterface(node)
 	case *ssa.ChangeInterface:
 		return f.value(node.X)
 	case *ssa.ChangeType:
 		return f.value(node.X)
 	case *ssa.Extract:
-		if tuple := f[node.Tuple]; node.Index < len(tuple) {
+		if tuple := f.values[node.Tuple]; node.Index < len(tuple) {
 			return tuple[node.Index], nil
 		}
 	}
 	return concreteValue{}, fmt.Errorf("unsupported SSA operation %T", inst)
+}
+
+func (f concreteFrame) boxInterface(node *ssa.MakeInterface) (concreteValue, error) {
+	if boxesError(node) {
+		if _, err := f.value(node.X); err != nil {
+			return concreteValue{}, err
+		}
+		return concreteValue{data: concreteError("")}, nil
+	}
+	return f.value(node.X)
 }
 
 func (f concreteFrame) unarySSA(node *ssa.UnOp, checked bool) (concreteValue, error) {
@@ -228,6 +238,9 @@ func (f concreteFrame) unarySSA(node *ssa.UnOp, checked bool) (concreteValue, er
 	}
 	if pointer, ok := value.data.(concreteBytePointer); ok && node.Op == token.MUL {
 		return pointer.value, nil
+	}
+	if _, ok := value.data.(concreteErrorValue); ok && node.Op == token.MUL {
+		return value, nil
 	}
 	_, bits := scalarType(node.Type())
 	return concreteUnary(node.Op.String(), value, bits, checked)
@@ -307,6 +320,9 @@ func (r *concreteRun) call(frame concreteFrame, call *ssa.CallCommon, overflow o
 	}
 	if linked, ok := r.links.resolve(r.source, target); ok {
 		target = linked.impl
+		if err := derefLinkedReceiver(linked, args); err != nil {
+			return nil, err
+		}
 	}
 	if e, specified := r.entries[target]; specified {
 		if err := r.requirePreconditions(e, args); err != nil {
@@ -314,6 +330,20 @@ func (r *concreteRun) call(frame concreteFrame, call *ssa.CallCommon, overflow o
 		}
 	}
 	return r.function(target, args, overflow)
+}
+
+func derefLinkedReceiver(linked entry, args []concreteValue) error {
+	if linked.receiver == "" || len(args) == 0 || linked.params[0].mut {
+		return nil
+	}
+	if addr, ok := args[0].data.(concreteRecordAddress); ok {
+		value, err := addr.read()
+		if err != nil {
+			return err
+		}
+		args[0] = value
+	}
+	return nil
 }
 
 func (f concreteFrame) arguments(values []ssa.Value) ([]concreteValue, error) {
@@ -341,10 +371,18 @@ func (f concreteFrame) boolean(key ssa.Value) (bool, error) {
 }
 
 func (f concreteFrame) value(key ssa.Value) (concreteValue, error) {
-	if value, found := f[key]; found && len(value) == 1 {
+	if value, found := f.values[key]; found && len(value) == 1 {
 		return value[0], nil
 	}
 	if c, ok := key.(*ssa.Const); ok {
+		if c.Value == nil && !c.IsNil() {
+			if record := recordForType(f.entries, c.Type()); record != nil {
+				return concreteValue{data: initialRecord(record)}, nil
+			}
+			if implementsError(c.Type()) {
+				return concreteValue{data: concreteErrorValue{}}, nil
+			}
+		}
 		return concreteConstant(c)
 	}
 	return concreteValue{}, fmt.Errorf("unsupported or undefined SSA operand %s (%T)", key.Name(), key)
@@ -354,6 +392,9 @@ func concreteConstant(c *ssa.Const) (concreteValue, error) {
 	if c.IsNil() {
 		if isByteSlice(c.Type()) {
 			return concreteValue{data: []byte(nil)}, nil
+		}
+		if isPointerError(c.Type()) {
+			return concreteValue{data: concreteErrorPointer{}}, nil
 		}
 		return concreteValue{}, nil
 	}

@@ -8,15 +8,16 @@ var toolVersion = moduleVersion()
 
 // Report is the VerifiedMark v0.2 machine-readable result for the supported Go checks.
 type Report struct {
-	SchemaVersion string         `json:"schema_version"`
-	Profile       string         `json:"profile"`
-	Tool          ToolIdentity   `json:"tool"`
-	Passed        bool           `json:"passed"`
-	Stage         string         `json:"stage"`
-	Message       string         `json:"message"`
-	Summary       Summary        `json:"summary"`
-	Diagnostics   []Diagnostic   `json:"diagnostics"`
-	Extensions    map[string]any `json:"extensions"`
+	SchemaVersion string            `json:"schema_version"`
+	Profile       string            `json:"profile"`
+	Tool          ToolIdentity      `json:"tool"`
+	Passed        bool              `json:"passed"`
+	Stage         string            `json:"stage"`
+	Message       string            `json:"message"`
+	Summary       Summary           `json:"summary"`
+	Diagnostics   []Diagnostic      `json:"diagnostics"`
+	Digests       map[string]string `json:"digests,omitempty"`
+	Extensions    map[string]any    `json:"extensions"`
 }
 
 // ToolIdentity identifies the verifier that produced a report.

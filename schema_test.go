@@ -2,7 +2,9 @@ package storeypole_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,12 +44,23 @@ func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
 		if !report.Passed {
 			t.Fatalf("unexpected verification report: %+v", report)
 		}
+		raw, err := os.ReadFile("examples/refund/refund.go.v.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+		if report.Digests["examples/refund/refund.go.v.md"] != wantDigest {
+			t.Fatalf("digests = %+v, want %q", report.Digests, wantDigest)
+		}
 		assertSchema(t, schema, report)
 	})
 	t.Run("proof counterexample", func(t *testing.T) {
 		dir := samplePackage(t, identitySpec, "func Value(x int64) int64 { return 0 }")
 		report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{})
 		rejected(t, report, "proof")
+		if len(report.Digests) != 0 {
+			t.Fatalf("failing report should not emit digests: %+v", report.Digests)
+		}
 		assertSchema(t, schema, report)
 	})
 	t.Run("scenario counterexample", func(t *testing.T) {

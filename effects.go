@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
@@ -89,12 +90,15 @@ func (a effectAnalysis) instruction(inst ssa.Instruction, fn *ssa.Function, sour
 		// Unsupported index types are rejected by symbolic lowering.
 	case *ssa.Alloc:
 		if node.Heap {
-			return &effectError{node.Pos(), fmt.Errorf("unsupported Go heap allocation")}
+			return a.allocEffect(node)
 		}
 	case *ssa.Convert:
 		return a.conversionEffect(node)
 	case *ssa.MakeInterface:
-		if boxesTypedNilError(node) {
+		if boxesError(node) {
+			if !isPointerError(node.X.Type()) && !isZeroSizedStruct(node.X.Type()) && a.caps&capAlloc == 0 {
+				return &effectError{node.Pos(), fmt.Errorf("boxing non-pointer error requires alloc permission")}
+			}
 			return nil
 		}
 		return readerInterfaceEffect(node.X, node.Pos())
@@ -125,6 +129,19 @@ func (a effectAnalysis) globalEffect(inst ssa.Instruction) *effectError {
 		}
 	}
 	return nil
+}
+
+func (a effectAnalysis) allocEffect(node *ssa.Alloc) *effectError {
+	if isPointerError(node.Type()) {
+		if errorAllocNeedsCap(node) && a.caps&capAlloc == 0 {
+			return &effectError{node.Pos(), fmt.Errorf("error allocation requires alloc permission")}
+		}
+		return nil
+	}
+	if ptr, ok := node.Type().Underlying().(*types.Pointer); ok && recordForType(a.entries, ptr.Elem()) != nil {
+		return nil
+	}
+	return &effectError{node.Pos(), fmt.Errorf("unsupported Go heap allocation")}
 }
 
 func (a effectAnalysis) conversionEffect(node *ssa.Convert) *effectError {
@@ -206,10 +223,4 @@ func readerInterfaceEffect(input ssa.Value, position token.Pos) *effectError {
 		return nil
 	}
 	return &effectError{position, fmt.Errorf("unsupported Go interface conversion")}
-}
-
-// Boxing a concrete typed nil preserves its dynamic type, so the error interface is non-nil.
-func boxesTypedNilError(node *ssa.MakeInterface) bool {
-	value, constant := node.X.(*ssa.Const)
-	return constant && value.IsNil() && matches(node.Type(), "error")
 }

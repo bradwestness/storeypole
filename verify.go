@@ -7,9 +7,10 @@ import (
 	"strings"
 )
 
-// VerifyOptions configures the solver used to verify Go specifications.
+// VerifyOptions configures the solver and attestations used to verify Go specifications.
 type VerifyOptions struct {
-	Z3 string // Path to Z3, or the executable name on PATH. Defaults to z3.
+	Z3           string // Path to Z3, or the executable name on PATH. Defaults to z3.
+	Attestations string // Optional VerifiedMark v0.2 attestation bundle file for foreign imports.
 }
 
 // Verify checks the packages selected by spec files or directories. Verification
@@ -22,7 +23,15 @@ func Verify(ctx context.Context, paths []string, options VerifyOptions) Report {
 		report.fail(Diagnostic{Stage: "tool", Message: err.Error()})
 		return report
 	}
-	workspace := newDependencies(selected)
+	var bundle []byte
+	if options.Attestations != "" {
+		bundle, err = os.ReadFile(options.Attestations)
+		if err != nil {
+			report.fail(Diagnostic{Stage: "tool", Message: fmt.Sprintf("read attestations: %v", err)})
+			return report
+		}
+	}
+	workspace := newDependencies(selected, bundle)
 	workspace.loadSelected(&report)
 	if !report.Passed {
 		return report
@@ -32,6 +41,9 @@ func Verify(ctx context.Context, paths []string, options VerifyOptions) Report {
 		return report
 	}
 	workspace.verify(ctx, options, &report)
+	if report.Passed {
+		workspace.populateDigests(&report)
+	}
 	return report
 }
 
@@ -47,17 +59,17 @@ func checkInterfaceArtifact(file specFile) *Diagnostic {
 	return nil
 }
 
-func readSpec(path string) (specification, *Diagnostic) {
-	spec, err := readGoSpec(path)
+func readSpec(path string) (specification, string, *Diagnostic) {
+	spec, digest, err := readGoSpecWithDigest(path)
 	if err != nil {
 		diagnostic := parseDiagnostic(err)
 		diagnostic.Spec = display(path)
 		if diagnostic.Line == 0 {
 			diagnostic.Stage = "tool"
 		}
-		return spec, &diagnostic
+		return spec, digest, &diagnostic
 	}
-	return spec, nil
+	return spec, digest, nil
 }
 
 func parseDiagnostic(err error) Diagnostic {

@@ -25,6 +25,10 @@ const (
 	httpResponseHandle
 	readerHandle
 	readerPointer
+	errorPointer
+	errorValue
+	errorValuePointer
+	errorFieldPointer
 )
 
 type term struct {
@@ -347,7 +351,7 @@ func binaryTerm(op string, left, right term) (term, error) {
 		return floatOperation(op, left, right)
 	}
 	if op == "==" || op == "!=" {
-		if left.sort != right.sort || (left.sort == failure && !left.nil && !right.nil) {
+		if left.sort != right.sort || ((left.sort == failure || left.sort == errorPointer) && !left.nil && !right.nil) {
 			return term{}, fmt.Errorf("%s requires compatible values or an error compared with nil", op)
 		}
 		return term{code: app(logicOperator[op], left.code, right.code), sort: boolean}, nil

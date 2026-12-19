@@ -20,6 +20,7 @@ import (
 type specFile struct {
 	maxInstructions int
 	path            string
+	digest          string
 	spec            specification
 	caps            capabilitySet
 	overflow        overflowMode
@@ -122,10 +123,9 @@ func loadPackage(ctx context.Context, dir string, fset *token.FileSet) (*package
 	return createSSA(pkgs[0])
 }
 
-func packageEntries(ir *ssa.Package, specs []specFile, records map[string]*recordDefinition) ([]entry, map[*ssa.Function]entry) {
+func packageEntries(ir *ssa.Package, specs []specFile, enums map[string]*enumDefinition, records map[string]*recordDefinition) ([]entry, map[*ssa.Function]entry) {
 	var entries []entry
 	active := make(map[*ssa.Function]entry)
-	enums := packageEnums(ir.Pkg)
 	for _, file := range specs {
 		for i, fn := range file.spec.functions {
 			fn.enums, fn.records = enums, records

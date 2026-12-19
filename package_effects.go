@@ -73,7 +73,7 @@ func functionEffects(pkg *packages.Package, ir *ssa.Package, decl *ast.FuncDecl,
 	if fn == nil || len(fn.Blocks) == 0 {
 		return decl.Pos(), "implementation function has no inspectable body"
 	}
-	if decl.Recv != nil && object.Exported() {
+	if decl.Recv != nil && object.Exported() && !isErrorMethod(object) {
 		if e, declared := entries[fn]; !declared || e.spec != spec.path {
 			return decl.Pos(), "exported method is missing a paired specification"
 		}

@@ -205,12 +205,12 @@ func (l *lowering) call(f frame, node *ssa.Call, path string) ([]term, error) {
 	if callee == nil {
 		return nil, fmt.Errorf("cannot lower dynamic call")
 	}
-	if linked, ok := l.links.resolve(l.source, callee); ok {
-		callee = linked.impl
-	}
 	values, err := dereferenceArguments(f, args)
 	if err != nil {
 		return nil, err
+	}
+	if linked, ok := l.links.resolve(l.source, callee); ok {
+		return l.contractCall(f, linked, args, values, path, node.Pos())
 	}
 	if err := l.callConditions(callee, values, path, node.Pos()); err != nil {
 		return nil, err
@@ -300,9 +300,12 @@ func (f frame) value(value ssa.Value) (term, error) {
 		return known[0], nil
 	}
 	if literal, ok := value.(*ssa.Const); ok {
-		if literal.Value == nil {
+		if literal.Value == nil && !literal.IsNil() {
 			if record := recordForType(f.entries, literal.Type()); record != nil {
 				return zeroSymbolicRecord(record), nil
+			}
+			if implementsError(literal.Type()) {
+				return term{code: "true", sort: errorValue}, nil
 			}
 		}
 		return ssaConstant(literal)
@@ -325,7 +328,7 @@ func nilOperand(ty sort) (term, bool) {
 	if ty == bytesSort {
 		return term{code: smtBytes(""), sort: bytesSort}, true
 	}
-	if isHostHandle(ty) || ty == failure {
+	if isHostHandle(ty) || ty == failure || ty == errorPointer {
 		return term{code: "false", sort: ty, nil: true}, true
 	}
 	return term{}, false
@@ -355,11 +358,17 @@ func scalarType(ty types.Type) (sort, int) {
 	if matches(ty, "error") {
 		return failure, 0
 	}
+	if isPointerError(ty) {
+		return errorPointer, 0
+	}
 	if named, ok := types.Unalias(ty).(*types.Named); ok {
 		object := named.Obj()
 		if object.Pkg() != nil && object.Pkg().Path() == "time" && object.Name() == "Time" {
 			return clockInstant, 0
 		}
+	}
+	if isZeroSizedStruct(ty) && implementsError(ty) {
+		return errorValue, 0
 	}
 	if _, ok := ty.Underlying().(*types.Struct); ok {
 		return recordSort, 0

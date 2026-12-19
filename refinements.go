@@ -121,6 +121,8 @@ func (o contractOverlay) interfaceInvariants(p *proof) error {
 			return fmt.Errorf("interface %s requires a declared record %s", o.iface.spec.name, invariant.name)
 		}
 		invariant.constants = o.iface.spec.constants
+		invariant.overflow = o.iface.overflow
+		invariant.enums = o.implementation.enums
 		byType[invariant.name] = append(byType[invariant.name], invariant)
 	}
 	p.recordGivens = nil
