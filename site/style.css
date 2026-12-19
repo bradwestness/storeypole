@@ -395,44 +395,6 @@ table { width: 100%; margin-top: .85rem; border-collapse: collapse; background: 
 th, td { padding: .27rem .45rem; border: 1px solid #d4c4ae; text-align: left; }
 th { background: #e7d7bd; font-weight: 500; }
 
-/* VerifiedMark Ecosystem Strip */
-.ecosystem {
-  padding-block: clamp(2.4rem, 5vw, 3.6rem);
-  border-top: 1px solid #c9b7a3;
-  background: #eae0cf;
-}
-.eco-head { margin-bottom: 1.35rem; }
-.eco-head .eyebrow { margin-bottom: .4rem; }
-.eco-lead { color: #514238; max-width: 48rem; }
-.eco-lead a { color: #89321e; text-underline-offset: .2em; }
-.eco-lead code { font-size: .86em; color: var(--ink); }
-.eco-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: .75rem;
-}
-.eco-card {
-  display: flex;
-  flex-direction: column;
-  gap: .18rem;
-  padding: .75rem .85rem;
-  background: var(--light);
-  border: 1px solid #c5b099;
-  border-radius: 3px;
-  text-decoration: none;
-  box-shadow: 0 2px 0 #d2bdab;
-  transition: transform 120ms ease, border-color 120ms ease;
-}
-.eco-card:hover { transform: translateY(-2px); border-color: var(--clay); }
-.eco-core { border-top: 3px solid var(--ink); }
-.eco-card.is-current {
-  background: #f9e9dc;
-  border-color: var(--clay);
-  border-top: 3px solid var(--clay);
-}
-.eco-name { font: 700 1.2rem/1.1 var(--heading); color: var(--ink); }
-.eco-meta { font: 500 .7rem/1.3 var(--mono); color: var(--muted); }
-
 /* Footer */
 .footer { background: var(--ink); color: var(--light); border-top: 4px solid #955136; }
 .footer-inner { justify-content: space-between; gap: 1.25rem; padding-block: 1.65rem; flex-wrap: wrap; }
@@ -444,7 +406,6 @@ th { background: #e7d7bd; font-weight: 500; }
 
 @media (max-width: 1020px) {
   .highlight-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .eco-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .spec-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .spec-cell:nth-child(2) { border-right: 0; }
   .spec-cell:nth-child(1), .spec-cell:nth-child(2) { border-bottom: 1px solid #d7c5b1; }
@@ -456,7 +417,6 @@ th { background: #e7d7bd; font-weight: 500; }
   .hero-photo { width: 100%; }
   .example-links { grid-template-columns: 1fr; }
   .case { gap: 2rem; }
-  .eco-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 600px) {
