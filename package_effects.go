@@ -70,6 +70,11 @@ func functionEffects(pkg *packages.Package, ir *ssa.Package, decl *ast.FuncDecl,
 		return decl.Pos(), "cannot identify implementation function"
 	}
 	fn := ir.Prog.FuncValue(object)
+	if fn != nil {
+		if _, isWasm := links.resolveWasm(fn); isWasm {
+			return token.NoPos, ""
+		}
+	}
 	if fn == nil || len(fn.Blocks) == 0 {
 		return decl.Pos(), "implementation function has no inspectable body"
 	}

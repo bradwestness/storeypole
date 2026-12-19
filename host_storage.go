@@ -96,7 +96,15 @@ func hostHandleSort(ty types.Type) sort {
 		return stdoutHandle
 	case isNamedPointer(ty, "net/http", "Response"):
 		return httpResponseHandle
-	case httpReaderType(ty):
+	case netConnType(ty):
+		return netConnHandle
+	case isContextType(ty):
+		return asyncContextHandle
+	case isCancelFuncType(ty):
+		return asyncCancelHandle
+	case isWaitGroupPointer(ty):
+		return waitGroupHandle
+	case httpReaderType(ty) || ioWriterType(ty):
 		return readerHandle
 	}
 	return 0
@@ -124,7 +132,7 @@ func (l *lowering) hostResourceCall(op string, args []term, path string, pos tok
 	case "http_head", "http_get", "http_post":
 		return l.symbolicHTTP(op, args, path)
 	case "reader_new", "reader_read_all", "reader_close":
-		return l.symbolicReader(op, args)
+		return l.symbolicReader(op, args, path, pos)
 	}
 	return nil, fmt.Errorf("unmodeled Go host primitive %q", op)
 }

@@ -5,6 +5,8 @@ import (
 	"go/token"
 	"math/big"
 	"strconv"
+	"strings"
+	"time"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -18,16 +20,29 @@ func goHostPrimitive(call *ssa.CallCommon) hostPrimitive {
 	if isHTTPBodyClose(call) {
 		return hostPrimitive{kind: "reader_close"}
 	}
+	if netPrim := netHostPrimitive(call); netPrim.kind != "" {
+		return netPrim
+	}
+	if asyncPrim := asyncHostPrimitive(call); asyncPrim.kind != "" {
+		return asyncPrim
+	}
 	fn := call.StaticCallee()
 	if fn == nil || fn.Pkg == nil {
 		return hostPrimitive{}
 	}
+	if prim := timeOrRandPrimitive(fn, len(call.Args)); prim.kind != "" {
+		return prim
+	}
+	return storagePrimitive(fn, call.Args)
+}
+
+func timeOrRandPrimitive(fn *ssa.Function, argCount int) hostPrimitive {
 	switch fn.Pkg.Pkg.Path() {
 	case "time":
-		switch {
-		case fn.Name() == "Now" && len(call.Args) == 0:
+		if fn.Name() == "Now" && argCount == 0 {
 			return hostPrimitive{kind: "clock_now", cap: capClock}
-		case fn.Name() == "Unix" && fn.Signature.Recv() != nil && len(call.Args) == 1:
+		}
+		if fn.Name() == "Unix" && fn.Signature.Recv() != nil && argCount == 1 {
 			return hostPrimitive{kind: "clock_unix"}
 		}
 	case "math/rand/v2":
@@ -40,7 +55,7 @@ func goHostPrimitive(call *ssa.CallCommon) hostPrimitive {
 			}
 		}
 	}
-	return storagePrimitive(fn, call.Args)
+	return hostPrimitive{}
 }
 
 func (l *lowering) freeValue(ty sort, bits int) term {
@@ -49,12 +64,20 @@ func (l *lowering) freeValue(ty sort, bits int) term {
 	return value
 }
 
-func (l *lowering) hostCall(host hostPrimitive, args []term, path string, pos token.Pos) ([]term, error) {
+func (l *lowering) hostCall(f frame, node *ssa.Call, host hostPrimitive, args []term, path string, pos token.Pos) ([]term, error) {
+	if strings.HasPrefix(host.kind, "async_") {
+		return l.symbolicAsync(f, node, host.kind, args, path)
+	}
+	if strings.HasPrefix(host.kind, "net_") {
+		return l.symbolicNet(host.kind, args, path, pos)
+	}
 	switch host.kind {
 	case "clock_now":
 		value := l.freeValue(clockInstant, 0)
 		l.environment = append(l.environment, bounded(value.code, 64))
 		return []term{value}, nil
+	case "clock_unix_time":
+		return []term{{code: args[0].code, sort: clockInstant}}, nil
 	case "clock_unix":
 		if args[0].sort != clockInstant {
 			return nil, fmt.Errorf("expected a modeled Go clock value")
@@ -80,27 +103,46 @@ func (l *lowering) hostCall(host hostPrimitive, args []term, path string, pos to
 }
 
 type concreteInstant struct {
-	unix int64
+	instant time.Time
 }
 
 func (h *virtualHost) call(primitive hostPrimitive, args []concreteValue) ([]concreteValue, error) {
-	switch primitive.kind {
+	if strings.HasPrefix(primitive.kind, "async_") {
+		return h.asyncCall(primitive.kind, args)
+	}
+	if strings.HasPrefix(primitive.kind, "net_") {
+		return h.netCall(primitive.kind, args)
+	}
+	if strings.HasPrefix(primitive.kind, "clock_") || strings.HasPrefix(primitive.kind, "random_") {
+		return h.clockOrRandCall(primitive.kind, args)
+	}
+	return h.resourceCall(primitive.kind, args)
+}
+
+func (h *virtualHost) clockOrRandCall(kind string, args []concreteValue) ([]concreteValue, error) {
+	switch kind {
 	case "clock_now":
-		return []concreteValue{{data: concreteInstant{unix: h.clock.Unix()}}}, nil
+		return []concreteValue{{data: concreteInstant{instant: h.clock}}}, nil
+	case "clock_unix_time":
+		sec, ok1 := args[0].data.(*big.Int)
+		nsec, ok2 := args[1].data.(*big.Int)
+		if !ok1 || !ok2 || !sec.IsInt64() || !nsec.IsInt64() {
+			return nil, fmt.Errorf("time.Unix expects int64 seconds and nanoseconds")
+		}
+		return []concreteValue{{data: concreteInstant{instant: time.Unix(sec.Int64(), nsec.Int64()).UTC()}}}, nil
 	case "clock_unix":
 		instant, ok := args[0].data.(concreteInstant)
 		if !ok {
 			return nil, fmt.Errorf("expected a modeled Go clock value")
 		}
-		return []concreteValue{concreteInt(instant.unix, 64)}, nil
+		return []concreteValue{concreteInt(instant.instant.Unix(), 64)}, nil
 	case "random_int64":
 		return []concreteValue{concreteInt(h.random.Int64(), 64)}, nil
-	case "random_int64n":
+	default:
 		bound, ok := args[0].data.(*big.Int)
 		if !ok || !bound.IsInt64() || bound.Sign() <= 0 {
 			return nil, fmt.Errorf("RNG requires a positive random bound")
 		}
 		return []concreteValue{concreteInt(h.random.Int64N(bound.Int64()), 64)}, nil
 	}
-	return h.resourceCall(primitive.kind, args)
 }

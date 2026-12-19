@@ -33,6 +33,10 @@ func (l *lowering) recordAllocation(f frame, node *ssa.Alloc) (term, error) {
 	if isPointerError(node.Type()) {
 		return term{code: "true", sort: errorPointer}, nil
 	}
+	if isWaitGroupPointer(node.Type()) {
+		f.memory[node] = term{code: "0", sort: integer}
+		return term{code: "true", sort: waitGroupHandle, address: &localRecordAddress{allocation: node}}, nil
+	}
 	pointer, ok := node.Type().Underlying().(*types.Pointer)
 	if !ok {
 		return term{}, fmt.Errorf("expected a Go record pointer")
@@ -170,7 +174,7 @@ func currentParameterValues(e entry, memory map[ssa.Value]term) map[string]term 
 func dereferenceArguments(f frame, args []term) ([]term, error) {
 	values := slices.Clone(args)
 	for i, value := range args {
-		if value.address != nil {
+		if value.address != nil && value.sort == localPointer {
 			record, err := f.dereference(value.address)
 			if err != nil {
 				return nil, err
@@ -183,7 +187,7 @@ func dereferenceArguments(f frame, args []term) ([]term, error) {
 
 func (l *lowering) checkMutableRecords(fn *ssa.Function, args []term, results []returned) error {
 	for _, arg := range args {
-		if arg.address == nil {
+		if arg.address == nil || arg.sort != localPointer {
 			continue
 		}
 		for _, out := range results {
@@ -225,10 +229,8 @@ func (l *lowering) mergeMemory(memory map[ssa.Value]term, results []returned) {
 }
 
 func sameRecordTerms(a, b term) bool {
-	return a.record == b.record && slices.EqualFunc(a.fields, b.fields, func(a, b term) bool {
-		if a.record != nil {
-			return sameRecordTerms(a, b)
-		}
-		return a.code == b.code
-	})
+	if a.record == nil && b.record == nil {
+		return a.code == b.code && a.sort == b.sort
+	}
+	return a.record == b.record && slices.EqualFunc(a.fields, b.fields, sameRecordTerms)
 }

@@ -27,7 +27,7 @@ func (w *dependencyWorkspace) packages(ctx context.Context, report *Report) []*g
 	slices.Sort(paths)
 	for _, path := range paths {
 		file := w.files[path]
-		if file.spec.kind == "tests" {
+		if file.spec.kind == "tests" || file.spec.expectFailure != nil || w.satisfiedNegative[path] {
 			continue
 		}
 		if file.spec.kind == "interface" {
@@ -70,53 +70,69 @@ func (w *dependencyWorkspace) verify(ctx context.Context, options VerifyOptions,
 	if !report.Passed {
 		return
 	}
-	links := w.goLinks(items)
+	links, d := w.goLinks(items)
+	if d != nil {
+		report.fail(*d)
+		return
+	}
 	if len(items) == 0 {
-		w.verifyTests(ctx, options, items, links, report)
+		w.verifyNegativeAndTests(ctx, options, items, links, report)
 		return
 	}
 	active := allActiveEntries(items)
+	if d := w.verifyProduction(ctx, options, items, active, links, report); d != nil {
+		report.fail(*d)
+		return
+	}
+	w.verifyNegativeAndTests(ctx, options, items, links, report)
+}
+
+func (w *dependencyWorkspace) verifyProduction(ctx context.Context, options VerifyOptions, items []*goVerification, active map[*ssa.Function]entry, links goLinks, report *Report) *Diagnostic {
 	for _, item := range items {
-		if diagnostic := checkCapabilities(item.pkg, item.ir, item.files, active, links); diagnostic != nil {
-			report.fail(*diagnostic)
-			return
+		if d := checkCapabilities(item.pkg, item.ir, item.files, active, links); d != nil {
+			return d
 		}
 	}
 	for _, item := range items {
 		if d := item.export(w, report); d != nil {
-			report.fail(*d)
-			return
+			return d
 		}
 	}
 	solver, err := resolveZ3(options)
 	if err != nil {
-		report.fail(Diagnostic{Stage: "tool", Message: fmt.Sprintf("locate Z3: %v", err)})
-		return
+		return &Diagnostic{Stage: "tool", Message: fmt.Sprintf("locate Z3: %v", err)}
 	}
 	for _, item := range items {
 		if d := item.prove(ctx, active, links, solver, report); d != nil {
-			report.fail(*d)
-			return
+			return d
 		}
 	}
 	if d := checkProofBudgets(items); d != nil {
-		report.fail(*d)
-		return
+		return d
 	}
+	return verifyExecutableItems(ctx, items, active, links, report)
+}
+
+func verifyExecutableItems(ctx context.Context, items []*goVerification, active map[*ssa.Function]entry, links goLinks, report *Report) *Diagnostic {
 	for _, item := range items {
 		if d := item.scenarios(ctx, active, links, report); d != nil {
-			report.fail(*d)
-			return
+			return d
 		}
 	}
 	for _, item := range items {
 		verify := executableVerifier{ctx: ctx, entries: executableEntries(item.entries), active: active, links: links}
 		if d := verify.runSimulations(item.entries, report); d != nil {
-			report.fail(*d)
-			return
+			return d
 		}
 	}
-	w.verifyTests(ctx, options, items, links, report)
+	return nil
+}
+
+func (w *dependencyWorkspace) verifyNegativeAndTests(ctx context.Context, options VerifyOptions, items []*goVerification, links goLinks, report *Report) {
+	w.verifyNegativeBehaviors(ctx, options, items, links, report)
+	if report.Passed {
+		w.verifyTests(ctx, options, items, links, report)
+	}
 }
 
 func allActiveEntries(items []*goVerification) map[*ssa.Function]entry {
@@ -138,7 +154,7 @@ func resolveZ3(options VerifyOptions) (string, error) {
 }
 
 func (p *goVerification) export(w *dependencyWorkspace, report *Report) *Diagnostic {
-	if d := checkExports(p.pkg, p.entries); d != nil {
+	if d := checkExports(p.pkg, p.entries, w.excludedNegativeFiles()); d != nil {
 		return d
 	}
 	overlays, d := w.overlays(p.entries)

@@ -23,6 +23,9 @@ func (w *dependencyWorkspace) resolveImport(file specFile, importSpec specImport
 	if diagnostic != nil {
 		return diagnostic
 	}
+	if target.spec.expectFailure != nil {
+		return dependencyDiagnostic(file.path, importSpec.line, fmt.Sprintf("cannot import negative specimen %s with ## Expect Failure", target.spec.name))
+	}
 	if !narrowerInstructions(target.maxInstructions, file.maxInstructions) {
 		return dependencyDiagnostic(file.path, importSpec.line, fmt.Sprintf("import %s widens the instruction budget", target.spec.name))
 	}
@@ -79,7 +82,13 @@ func (w *dependencyWorkspace) requireBinding(file, iface specFile, line int) (al
 			}
 			module, receiver := bindingImplementation(binding.implementation)
 			target, d := w.named(binding.source, module, "behavior", binding.line)
-			return allowedImport{spec: target.path, receiver: receiver}, d
+			if d != nil {
+				return allowedImport{}, d
+			}
+			if target.spec.expectFailure != nil {
+				return allowedImport{}, dependencyDiagnostic(binding.source, binding.line, fmt.Sprintf("cannot bind negative specimen %s with ## Expect Failure", target.spec.name))
+			}
+			return allowedImport{spec: target.path, receiver: receiver}, nil
 		}
 	}
 	return allowedImport{}, dependencyDiagnostic(file.path, line, fmt.Sprintf("unbound interface %s", iface.spec.name))

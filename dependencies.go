@@ -11,16 +11,18 @@ import (
 )
 
 type dependencyWorkspace struct {
-	fset         *token.FileSet
-	attestations []byte
-	skippedTests map[string]bool
-	files        map[string]specFile
-	foreign      map[string]specFile
-	selected     []string
-	catalogs     map[string]map[string][]string
-	refinements  map[string][]refinementRequest
-	importGraph  map[string][]dependencyEdge
-	goImports    map[string]map[allowedImport]bool
+	fset              *token.FileSet
+	attestations      []byte
+	satisfiedNegative map[string]bool
+	files             map[string]specFile
+	foreign           map[string]specFile
+	selected          []string
+	catalogs          map[string]map[string][]string
+	refinements       map[string][]refinementRequest
+	importGraph       map[string][]dependencyEdge
+	goImports         map[string]map[allowedImport]bool
+	wasmModules       map[string]*wasmModuleBinding
+	wasmImports       map[string]map[string]*wasmModuleBinding
 }
 
 type dependencyEdge struct {
@@ -32,10 +34,11 @@ type dependencyEdge struct {
 
 func newDependencies(selected []string, attestations []byte) *dependencyWorkspace {
 	return &dependencyWorkspace{
-		fset: token.NewFileSet(), attestations: attestations, skippedTests: make(map[string]bool),
+		fset: token.NewFileSet(), attestations: attestations, satisfiedNegative: make(map[string]bool),
 		files: make(map[string]specFile), foreign: make(map[string]specFile), selected: slices.Clone(selected),
 		catalogs:    make(map[string]map[string][]string),
 		refinements: make(map[string][]refinementRequest), importGraph: make(map[string][]dependencyEdge), goImports: make(map[string]map[allowedImport]bool),
+		wasmModules: make(map[string]*wasmModuleBinding), wasmImports: make(map[string]map[string]*wasmModuleBinding),
 	}
 }
 
@@ -88,8 +91,8 @@ func digestKey(path string) string {
 func (w *dependencyWorkspace) loadSelected(report *Report) {
 	for _, path := range w.selected {
 		if file, d := w.load(path); d != nil {
-			if file.spec.kind == "tests" && file.spec.expectFailure.matches(d) {
-				w.files[path], w.skippedTests[path] = file, true
+			if file.spec.expectFailure.matches(d) {
+				w.files[path], w.satisfiedNegative[path] = file, true
 				report.Summary.Specs++
 			} else {
 				report.fail(*d)
@@ -102,7 +105,7 @@ func (w *dependencyWorkspace) resolve(report *Report) *Diagnostic {
 	visited := make(map[string]bool)
 	for i := 0; i < len(w.selected); i++ {
 		path := w.selected[i]
-		if visited[path] || w.skippedTests[path] {
+		if visited[path] || w.satisfiedNegative[path] {
 			continue
 		}
 		visited[path] = true
@@ -112,8 +115,8 @@ func (w *dependencyWorkspace) resolve(report *Report) *Diagnostic {
 		}
 		before := len(w.selected)
 		if d := w.resolveFile(file); d != nil {
-			if file.spec.kind == "tests" && file.spec.expectFailure.matches(d) {
-				w.skippedTests[path] = true
+			if file.spec.expectFailure.matches(d) {
+				w.satisfiedNegative[path] = true
 				delete(w.importGraph, path)
 				delete(w.goImports, path)
 				w.selected = w.selected[:before]
@@ -123,7 +126,7 @@ func (w *dependencyWorkspace) resolve(report *Report) *Diagnostic {
 			return d
 		}
 	}
-	return w.checkTopologyAndCycles()
+	return w.checkTopologyAndCycles(report)
 }
 
 func (w *dependencyWorkspace) resolveFile(file specFile) *Diagnostic {
@@ -158,6 +161,9 @@ func (w *dependencyWorkspace) resolveBinding(binding bindingDecl) *Diagnostic {
 	impl, d := w.named(binding.source, module, "behavior", binding.line)
 	if d != nil {
 		return d
+	}
+	if impl.spec.expectFailure != nil {
+		return dependencyDiagnostic(binding.source, binding.line, fmt.Sprintf("cannot bind negative specimen %s with ## Expect Failure", impl.spec.name))
 	}
 	return w.refinement(impl, iface, receiverName, binding.source, binding.line)
 }

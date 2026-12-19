@@ -14,6 +14,9 @@ import (
 
 func (w *dependencyWorkspace) resolveForeign(importer specFile, spec specImport, root, target string) *Diagnostic {
 	if cached, known := w.foreign[target]; known {
+		if mod := w.wasmModules[target]; mod != nil {
+			w.registerWasmImport(importer.path, spec, mod)
+		}
 		return w.addImportEdge(importer, target, cached.spec.name, cached.caps, spec)
 	}
 	profile := foreignProfile(target)
@@ -24,30 +27,58 @@ func (w *dependencyWorkspace) resolveForeign(importer specFile, spec specImport,
 	if err != nil {
 		return dependencyDiagnostic(importer.path, spec.line, err.Error())
 	}
+	file, d := w.loadForeignSpec(importer, spec, root, target, profile)
+	if d != nil {
+		return d
+	}
+	w.foreign[target] = file
+	if d := w.addImportEdge(importer, target, file.spec.name, file.caps, spec); d != nil {
+		return d
+	}
+	return w.resolveForeignChildren(file, root, target)
+}
+
+func (w *dependencyWorkspace) loadForeignSpec(importer specFile, spec specImport, root, target, profile string) (specFile, *Diagnostic) {
 	source, err := readConfinedFile(root, target)
 	if err != nil {
-		return dependencyDiagnostic(importer.path, spec.line, err.Error())
+		return specFile{}, dependencyDiagnostic(importer.path, spec.line, err.Error())
 	}
 	model, err := syntax.Parse(bytes.NewReader(source))
 	if err != nil {
-		return dependencyDiagnostic(importer.path, spec.line, fmt.Sprintf("foreign specification %s: %v", display(target), err))
+		return specFile{}, dependencyDiagnostic(importer.path, spec.line, fmt.Sprintf("foreign specification %s: %v", display(target), err))
 	}
 	if err := foreignBoundary(model); err != nil {
-		return dependencyDiagnostic(importer.path, spec.line, err.Error())
+		return specFile{}, dependencyDiagnostic(importer.path, spec.line, err.Error())
+	}
+	caps, err := foreignPermissions(root, target, PermissionAST(model.Permissions))
+	if err != nil {
+		return specFile{}, dependencyDiagnostic(importer.path, spec.line, err.Error())
+	}
+	if d := w.verifyForeignAttestation(importer, spec, root, target, profile, source, model, caps); d != nil {
+		return specFile{}, d
+	}
+	file := specFile{path: target, spec: specification{name: model.Name, kind: model.Kind}, caps: caps}
+	file.spec.dependencies.capture(*model)
+	return file, nil
+}
+
+func (w *dependencyWorkspace) verifyForeignAttestation(importer specFile, spec specImport, root, target, profile string, source []byte, model *syntax.DocumentAST, caps capabilitySet) *Diagnostic {
+	if profile == "verifiedmark-wasm/0.2" {
+		binding, err := resolveWasmModule(root, target, profile, source, model, caps, w.attestations)
+		if err != nil {
+			return dependencyDiagnostic(importer.path, spec.line, err.Error())
+		}
+		w.wasmModules[target] = binding
+		w.registerWasmImport(importer.path, spec, binding)
+		return nil
 	}
 	if err := verifyAttestation(root, target, profile, source, w.attestations); err != nil {
 		return dependencyDiagnostic(importer.path, spec.line, err.Error())
 	}
-	caps, err := foreignPermissions(root, target, PermissionAST(model.Permissions))
-	if err != nil {
-		return dependencyDiagnostic(importer.path, spec.line, err.Error())
-	}
-	file := specFile{path: target, spec: specification{name: model.Name, kind: model.Kind}, caps: caps}
-	file.spec.dependencies.capture(*model)
-	w.foreign[target] = file
-	if d := w.addImportEdge(importer, target, model.Name, file.caps, spec); d != nil {
-		return d
-	}
+	return nil
+}
+
+func (w *dependencyWorkspace) resolveForeignChildren(file specFile, root, target string) *Diagnostic {
 	for _, child := range file.spec.dependencies.imports {
 		path, err := confinedImport(root, target, child.path)
 		if err != nil {
@@ -67,6 +98,9 @@ func (w *dependencyWorkspace) resolveForeign(importer specFile, spec specImport,
 func foreignBoundary(model *syntax.DocumentAST) error {
 	if model.Kind != "behavior" {
 		return fmt.Errorf("foreign import %s must provide a concrete Behavior boundary", model.Name)
+	}
+	if len(model.ExpectFailure) != 0 {
+		return fmt.Errorf("foreign import %s cannot declare ## Expect Failure", model.Name)
 	}
 	for _, fn := range model.Functions {
 		if !portableBoundaryType(fn.Return) {

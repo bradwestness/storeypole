@@ -20,6 +20,10 @@ func httpReaderType(input types.Type) bool {
 	return named.Obj().Name() == "Reader" || named.Obj().Name() == "ReadCloser"
 }
 
+func streamInterfaceType(input types.Type) bool {
+	return httpReaderType(input) || netConnType(input) || ioWriterType(input)
+}
+
 func isHTTPBodyClose(call *ssa.CallCommon) bool {
 	if !call.IsInvoke() || call.Method.Name() != "Close" {
 		return false
@@ -73,12 +77,18 @@ func (l *lowering) symbolicHTTP(op string, args []term, path string) ([]term, er
 	return []term{present, failed}, nil
 }
 
-func (l *lowering) symbolicReader(op string, args []term) ([]term, error) {
+func (l *lowering) symbolicReader(op string, args []term, path string, pos token.Pos) ([]term, error) {
 	if op == "reader_new" {
 		return []term{{code: args[0].code, sort: readerHandle}}, nil
 	}
+	if op == "reader_read_all" && args[0].sort == netConnHandle {
+		l.require(path, args[0].code, pos, "network connection must be non-nil")
+		value, failed := l.freeValue(bytesSort, 0), l.freeValue(failure, 0)
+		l.environment = append(l.environment, stringDomain(value.code))
+		return []term{value, failed}, nil
+	}
 	if args[0].sort != readerHandle {
-		return nil, fmt.Errorf("reader must come from a modeled Go string or HTTP response")
+		return nil, fmt.Errorf("reader must come from a modeled Go string, HTTP response, or net.Conn")
 	}
 	failed := l.freeValue(failure, 0)
 	if op == "reader_close" {
@@ -136,9 +146,18 @@ func concreteReaderCall(op string, args []concreteValue) ([]concreteValue, error
 			return []concreteValue{{data: &concreteReader{data: text}}}, nil
 		}
 	}
+	if op == "reader_read_all" {
+		if conn, ok := args[0].data.(*concreteNetConn); ok {
+			data, err := conn.drain()
+			if err != nil {
+				return []concreteValue{{data: []byte(nil)}, {data: concreteError(err.Error())}}, nil
+			}
+			return []concreteValue{{data: []byte(data)}, {}}, nil
+		}
+	}
 	reader, ok := args[0].data.(*concreteReader)
 	if !ok {
-		return nil, fmt.Errorf("reader must come from a modeled Go string or HTTP response")
+		return nil, fmt.Errorf("reader must come from a modeled Go string, HTTP response, or net.Conn")
 	}
 	if op == "reader_close" {
 		reader.closed = true

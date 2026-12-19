@@ -147,8 +147,8 @@ func readCoreSections(model *DocumentAST, sections []Section) error {
 				return section.Heading.Errorf("## Implements requires a ## Behavior document")
 			}
 		case "## expect failure":
-			if model.Kind != "tests" {
-				return section.Heading.Errorf("## Expect Failure requires a ## Tests document")
+			if model.Kind != "tests" && model.Kind != "behavior" {
+				return section.Heading.Errorf("## Expect Failure requires a ## Behavior or ## Tests document")
 			}
 		}
 	}

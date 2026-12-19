@@ -22,14 +22,16 @@ type httpKey struct {
 }
 
 type virtualHost struct {
-	seed      uint64
-	clock     time.Time
-	random    *rand.Rand
-	db        map[string]string
-	fs        map[string]string
-	responses map[httpKey]httpFixture
-	requests  map[httpKey][]string
-	stdout    strings.Builder
+	seed        uint64
+	clock       time.Time
+	random      *rand.Rand
+	db          map[string]string
+	fs          map[string]string
+	responses   map[httpKey]httpFixture
+	requests    map[httpKey][]string
+	netFixtures map[netKey]netFixture
+	netCalls    map[netKey][]string
+	stdout      strings.Builder
 }
 
 func newVirtualHost(seed uint64) *virtualHost {
@@ -37,6 +39,7 @@ func newVirtualHost(seed uint64) *virtualHost {
 		clock: time.Unix(0, 0).UTC(),
 		db:    make(map[string]string), fs: make(map[string]string),
 		responses: make(map[httpKey]httpFixture), requests: make(map[httpKey][]string),
+		netFixtures: make(map[netKey]netFixture), netCalls: make(map[netKey][]string),
 	}
 	host.reseed(seed)
 	return host
@@ -76,6 +79,15 @@ func (h *virtualHost) setup(expr string) error {
 		} else if response := syntax.MatchHTTPResponse(fields[3]); response != nil {
 			code, _ := strconv.Atoi(response[1])
 			h.responses[key] = httpFixture{code: code, body: scenarioText(response[2])}
+		}
+		return nil
+	}
+	if fields := syntax.MatchNet(expr); fields != nil {
+		key := netKey{network: fields[1], address: scenarioText(fields[2])}
+		if fields[3] == "-> timeout" {
+			h.netFixtures[key] = netFixture{timeout: true}
+		} else if response := syntax.MatchNetResponse(fields[3]); response != nil {
+			h.netFixtures[key] = netFixture{body: scenarioText(response[1])}
 		}
 		return nil
 	}
@@ -121,21 +133,27 @@ func (h *virtualHost) checkState(expr string) (bool, any, bool) {
 		return present && value == scenarioText(strings.TrimPrefix(fields[3], "==")), value, true
 	}
 	if fields := syntax.MatchHTTP(expr); fields != nil {
-		calls := h.requests[httpKey{method: fields[1], url: scenarioText(fields[2])}]
-		switch fields[3] {
-		case "was called":
-			return len(calls) != 0, len(calls), true
-		case "was not called":
-			return len(calls) == 0, len(calls), true
-		default:
-			body := scenarioText(strings.TrimPrefix(fields[3], "was called with "))
-			for _, call := range calls {
-				if body == call {
-					return true, calls, true
-				}
-			}
-			return false, calls, true
-		}
+		return checkCallLog(h.requests[httpKey{method: fields[1], url: scenarioText(fields[2])}], fields[3])
+	}
+	if fields := syntax.MatchNet(expr); fields != nil {
+		return checkCallLog(h.netCalls[netKey{network: fields[1], address: scenarioText(fields[2])}], fields[3])
 	}
 	return false, nil, false
+}
+
+func checkCallLog(calls []string, directive string) (bool, any, bool) {
+	switch directive {
+	case "was called":
+		return len(calls) != 0, len(calls), true
+	case "was not called":
+		return len(calls) == 0, len(calls), true
+	default:
+		body := scenarioText(strings.TrimPrefix(directive, "was called with "))
+		for _, call := range calls {
+			if body == call {
+				return true, calls, true
+			}
+		}
+		return false, calls, true
+	}
 }

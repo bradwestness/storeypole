@@ -187,7 +187,13 @@ func TestForeignImportProfilesAndAttestationBundle(t *testing.T) {
 			consumer := strings.Replace(identitySpec, "## Behavior", "## Imports\n- `"+tc.file+"`\n## Behavior", 1)
 			dir := samplePackage(t, consumer, "func Value(x int64) int64 { return x }")
 			writeDependencySpec(t, dir, tc.file, foreign)
-			bundle := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","passed":true,"diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.2","profile":%q,"passed":true,"diagnostics":[],"digests":{%q:"sha256:%x"}}]}`, tc.profile, tc.file, sha256.Sum256([]byte(foreign)))
+			extensions := ""
+			if tc.profile == "verifiedmark-wasm/0.2" {
+				wasmBytes := wasmIdentityI64("step")
+				writeDependencyBytes(t, dir, "calc.wasm", wasmBytes)
+				extensions = fmt.Sprintf(`,"extensions":{"artifact_digests":{"calc.wasm":"sha256:%x"}}`, sha256.Sum256(wasmBytes))
+			}
+			bundle := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","passed":true,"diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.2","profile":%q,"passed":true,"diagnostics":[],"digests":{%q:"sha256:%x"}%s}]}`, tc.profile, tc.file, sha256.Sum256([]byte(foreign)), extensions)
 			bundlePath := filepath.Join(dir, "bundle.json")
 			writeDependencySpec(t, dir, "bundle.json", bundle)
 			if report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{Attestations: bundlePath}); !report.Passed {

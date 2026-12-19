@@ -59,13 +59,22 @@ type attestationDiagnostic struct {
 	EndLine  int    `json:"end_line"`
 }
 
-// Bundle is a validated passing VerifiedMark report or federated workspace report.
+// Bundle is a validated passing VerifiedMark report, workspace report, or receipt list.
 type Bundle struct {
-	report attestation
+	reports []attestation
+}
+
+type receiptEntry struct {
+	Spec   string          `json:"spec"`
+	Report json.RawMessage `json:"report"`
 }
 
 // ParseBundle validates data as a passing VerifiedMark v0.2 attestation bundle.
 func ParseBundle(data []byte) (Bundle, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		return parseReceiptArray(trimmed)
+	}
 	report, err := parseVerificationReport(data)
 	if err != nil {
 		return Bundle{}, err
@@ -73,24 +82,63 @@ func ParseBundle(data []byte) (Bundle, error) {
 	if err := report.validatePass(); err != nil {
 		return Bundle{}, err
 	}
-	return Bundle{report: report}, nil
+	return Bundle{reports: []attestation{report}}, nil
+}
+
+func parseReceiptArray(data []byte) (Bundle, error) {
+	var entries []receiptEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return Bundle{}, fmt.Errorf("invalid attestation receipt array: %w", err)
+	}
+	reports := make([]attestation, 0, len(entries))
+	for _, entry := range entries {
+		if len(entry.Report) == 0 {
+			return Bundle{}, fmt.Errorf("attestation receipt entry is missing report")
+		}
+		report, err := parseVerificationReport(entry.Report)
+		if err != nil {
+			return Bundle{}, err
+		}
+		if err := report.validatePass(); err != nil {
+			return Bundle{}, err
+		}
+		reports = append(reports, report)
+	}
+	return Bundle{reports: reports}, nil
 }
 
 // Check looks up source under profile and paths in order of preference.
 // It reports (true, nil) on a matching digest, (false, err) when a matching key
 // has a mismatched digest, and (false, nil) when none of paths are present.
 func (b Bundle) Check(profile string, paths []string, source []byte) (bool, error) {
-	return b.report.check(profile, paths, source)
+	return b.CheckArtifact(profile, paths, source, nil, nil)
+}
+
+// CheckArtifact verifies both the specification digest and (when artifactPaths
+// is non-empty) a matching extensions.artifact_digests entry on the matched receipt.
+func (b Bundle) CheckArtifact(profile string, paths []string, source []byte, artifactPaths []string, artifact []byte) (bool, error) {
+	for _, report := range b.reports {
+		matched, err := report.check(profile, paths, source, artifactPaths, artifact)
+		if err != nil || matched {
+			return matched, err
+		}
+	}
+	return false, nil
 }
 
 // Verify checks that data attests to source under profile and one of the
 // supplied report paths, in order of preference.
 func Verify(data []byte, profile string, paths []string, source []byte) error {
+	return VerifyArtifact(data, profile, paths, source, nil, nil)
+}
+
+// VerifyArtifact checks both specification and artifact digests in a sidecar receipt.
+func VerifyArtifact(data []byte, profile string, paths []string, source []byte, artifactPaths []string, artifact []byte) error {
 	bundle, err := ParseBundle(data)
 	if err != nil {
 		return err
 	}
-	matched, err := bundle.Check(profile, paths, source)
+	matched, err := bundle.CheckArtifact(profile, paths, source, artifactPaths, artifact)
 	if err != nil {
 		return err
 	}
@@ -176,24 +224,50 @@ func (r attestation) validatePass() error {
 	return nil
 }
 
-func (r attestation) check(profile string, keys []string, source []byte) (bool, error) {
+func (r attestation) check(profile string, keys []string, source []byte, artifactKeys []string, artifact []byte) (bool, error) {
 	if r.Profile == profile {
 		for _, key := range keys {
 			if digest, known := r.Digests[key]; known {
-				if matchesDigest(digest, source) {
-					return true, nil
+				if !matchesDigest(digest, source) {
+					return false, fmt.Errorf("attestation digest mismatch for %s (%s)", key, profile)
 				}
-				return false, fmt.Errorf("attestation digest mismatch for %s (%s)", key, profile)
+				if err := r.checkArtifactDigest(profile, artifactKeys, artifact); err != nil {
+					return false, err
+				}
+				return true, nil
 			}
 		}
 	}
 	for _, child := range r.Reports {
-		matched, err := child.check(profile, keys, source)
+		matched, err := child.check(profile, keys, source, artifactKeys, artifact)
 		if err != nil || matched {
 			return matched, err
 		}
 	}
 	return false, nil
+}
+
+func (r attestation) checkArtifactDigest(profile string, artifactKeys []string, artifact []byte) error {
+	if len(artifactKeys) == 0 {
+		return nil
+	}
+	raw, ok := r.Extensions["artifact_digests"]
+	if !ok {
+		return fmt.Errorf("attestation missing artifact digest for %s (%s)", artifactKeys[0], profile)
+	}
+	var digests map[string]string
+	if err := json.Unmarshal(raw, &digests); err != nil {
+		return fmt.Errorf("invalid artifact digest map in attestation: %w", err)
+	}
+	for _, key := range artifactKeys {
+		if digest, known := digests[key]; known {
+			if matchesDigest(digest, artifact) {
+				return nil
+			}
+			return fmt.Errorf("artifact digest mismatch for %s (%s)", key, profile)
+		}
+	}
+	return fmt.Errorf("attestation missing artifact digest for %s (%s)", artifactKeys[0], profile)
 }
 
 func matchesDigest(digest string, source []byte) bool {

@@ -179,6 +179,9 @@ func (r *concreteRun) allocRecord(node *ssa.Alloc) (concreteValue, error) {
 	if isPointerError(node.Type()) {
 		return concreteValue{data: concreteErrorPointer{nonNil: true}}, nil
 	}
+	if isWaitGroupPointer(node.Type()) {
+		return concreteValue{data: &concreteWaitGroup{}}, nil
+	}
 	pointer, ok := node.Type().Underlying().(*types.Pointer)
 	if !ok {
 		return concreteValue{}, fmt.Errorf("unsupported Go record allocation")

@@ -16,15 +16,24 @@ type topologyPair struct {
 
 var topologyEdge = regexp.MustCompile(`^([A-Za-z0-9_/-]+)\s*-->\|([^|]+)\|\s*([A-Za-z0-9_/-]+)$`)
 
-func (w *dependencyWorkspace) checkTopologyAndCycles() *Diagnostic {
+func (w *dependencyWorkspace) checkTopologyAndCycles(report *Report) *Diagnostic {
 	if d := w.checkImportCycles(); d != nil {
 		return d
 	}
 	for _, path := range w.selected {
+		if w.satisfiedNegative[path] {
+			continue
+		}
 		file := w.files[path]
 		if file.spec.dependencies.topology != "" {
 			if err := w.checkTopology(file); err != nil {
-				return dependencyDiagnostic(path, file.spec.dependencies.topologyLine, err.Error())
+				d := dependencyDiagnostic(path, file.spec.dependencies.topologyLine, err.Error())
+				if file.spec.expectFailure.matches(d) {
+					w.satisfiedNegative[path] = true
+					report.Summary.Specs++
+					continue
+				}
+				return d
 			}
 		}
 	}

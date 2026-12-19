@@ -12,6 +12,8 @@ var (
 	hostStore    = regexp.MustCompile(`^(db|fs)\[\s*(` + coreQuoted + `)\s*\]\s*(.*)$`)
 	hostHTTP     = regexp.MustCompile(`^http\s+([A-Z]+)\s+(` + coreQuoted + `)\s+(.+)$`)
 	httpResponse = regexp.MustCompile(`^->\s*([0-9]{3})\s+(` + coreQuoted + `)$`)
+	hostNet      = regexp.MustCompile(`^net\s+(tcp)\s+(` + coreQuoted + `)\s+(.+)$`)
+	netResponse  = regexp.MustCompile(`^->\s*(` + coreQuoted + `)$`)
 	advanceClock = regexp.MustCompile(`^advance_clock\(\s*[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h)\s*\)$`)
 	quotedValue  = regexp.MustCompile(`^` + coreQuoted + `$`)
 )
@@ -35,6 +37,9 @@ func validScenarioStep(kind, expr string) bool {
 	if fields := hostHTTP.FindStringSubmatch(expr); fields != nil {
 		return scenarioBytes(fields[2]) && validHTTPDirective(kind, fields[3])
 	}
+	if fields := hostNet.FindStringSubmatch(expr); fields != nil {
+		return scenarioBytes(fields[2]) && validNetDirective(kind, fields[3])
+	}
 	if kind == "Given" {
 		return validScenarioSetup(expr)
 	}
@@ -53,6 +58,21 @@ func validHTTPDirective(kind, directive string) bool {
 		}
 		match := httpResponse.FindStringSubmatch(directive)
 		return match != nil && match[1][0] != '0' && scenarioBytes(match[2])
+	}
+	if directive == "was called" || directive == "was not called" {
+		return true
+	}
+	value, ok := strings.CutPrefix(directive, "was called with ")
+	return ok && scenarioBytes(value)
+}
+
+func validNetDirective(kind, directive string) bool {
+	if kind == "Given" {
+		if directive == "-> timeout" {
+			return true
+		}
+		match := netResponse.FindStringSubmatch(directive)
+		return match != nil && scenarioBytes(match[1])
 	}
 	if directive == "was called" || directive == "was not called" {
 		return true
@@ -157,6 +177,12 @@ func MatchHTTP(expr string) []string { return hostHTTP.FindStringSubmatch(expr) 
 
 // MatchHTTPResponse returns the status and quoted body in a scripted response.
 func MatchHTTPResponse(expr string) []string { return httpResponse.FindStringSubmatch(expr) }
+
+// MatchNet returns the network, quoted address, and directive of a net clause.
+func MatchNet(expr string) []string { return hostNet.FindStringSubmatch(expr) }
+
+// MatchNetResponse returns the quoted payload in a scripted net response.
+func MatchNetResponse(expr string) []string { return netResponse.FindStringSubmatch(expr) }
 
 func IsClockAdvance(expr string) bool { return advanceClock.MatchString(expr) }
 

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Support `## Expect Failure` on `## Behavior` negative specimens in addition to `## Tests`, rejecting imported or bound negative specimens and never allowing solver timeouts, inconclusive results, or runner budget exhaustion to satisfy `## Expect Failure` (4/4 `--probe-core go`).
+- Add a pure-Go WebAssembly 1.0 binary decoder and bounded interpreter (`internal/wasmexec`) for import-free scalar (`bool`/`i32`/`i64`/`unit`) `.wasm` modules, validate `extensions.artifact_digests` (`sha256:` and `blake3:`) on trusted `.wasm.v.md`/`.trn.v.md` receipts (including orchestrator receipt arrays), fail closed at `dependencies` on absent/stale/substituted artifacts, and support modularly proving and executing imported Wasm calls from Go specs via `//storeypole:wasm`.
+- Model virtual `net` (`net.Dial("tcp", addr)`, `Write`, `io.WriteString`, `io.ReadAll`, `Close`, and deterministic `net tcp` scenario/simulation fixtures) and deterministic single-threaded `async` (`context.Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline`, `CancelFunc`, `ctx.Err()`, and `sync.WaitGroup` `Add`/`Done`/`Wait`/`Go`) bindings, closing all nine Core §4.2 capabilities.
+- Skip heavy Go, Z3, and linter steps inside the required `go` CI job on docs/site-only pull requests while always running full CI on `push` to `main` and on any code, config, or `*.v.md` change.
+
 ## [0.2.0] - 2026-12-18
 
 ### Added
