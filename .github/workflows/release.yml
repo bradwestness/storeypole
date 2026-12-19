@@ -1,0 +1,100 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Source size and format
+        run: |
+          bash scripts/check-size.sh
+          unformatted=$(gofmt -l .)
+          if [[ -n "$unformatted" ]]; then
+            printf '%s\n' "$unformatted"
+            exit 1
+          fi
+      - name: Lint Go
+        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+        with:
+          version: v2.16.0
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Check out the upstream Go profile fixtures
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: bradwestness/verifiedmark
+          ref: d0d0dbad4383f195e6b1af2a528d5d14f0034af2 # Go draft vectors and shared execution corpus
+          path: .verifiedmark-reference
+      - name: Check the upstream Go execution verdicts
+        run: |
+          go build -o "$RUNNER_TEMP/storeypole" ./cmd/storeypole
+          python3 .verifiedmark-reference/scripts/check-go-verdicts.py "$RUNNER_TEMP/storeypole"
+          python3 .verifiedmark-reference/scripts/check-shared-execution.py go "$RUNNER_TEMP/storeypole" verify --json
+      - run: go tool storeypole generate -check examples/refund/refund.go.v.md
+      - run: go tool storeypole generate -check examples/outyet/observe.go.v.md
+      - run: go tool storeypole generate -check internal/specfile/names.go.v.md
+      - run: go tool storeypole generate -check internal/budget/instructions.go.v.md
+      - run: go tool storeypole generate -check examples/stockroom/inventory.go.v.md
+      - run: go tool storeypole generate -check examples/dispatch/workflow.go.v.md
+      - run: go tool storeypole generate -check examples/dispatch/plan.go.v.md
+      - run: go tool storeypole generate -check examples/dispatch/retry/delay.go.v.md
+      - run: go tool storeypole generate -check examples/checkpoint/snapshot.go.v.md
+      - run: go tool storeypole verify --json ./examples/... ./internal/...
+
+  release:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - "$TAG" > release-notes.md <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          version = sys.argv[1].lstrip("v")
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          pattern = re.compile(
+              rf"^## \[{re.escape(version)}\][^\n]*\n(.*?)(?=^## \[|\Z)",
+              re.MULTILINE | re.DOTALL,
+          )
+          match = pattern.search(text)
+          if not match or not match.group(1).strip():
+              raise SystemExit(f"CHANGELOG.md is missing release notes for {version}")
+          print(match.group(1).strip())
+          PY
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            --title "Storeypole $TAG" \
+            --notes-file release-notes.md
