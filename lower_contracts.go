@@ -9,7 +9,11 @@ import (
 // contractCall models a cross-package verified call modularly using only the
 // imported specification's preconditions, postconditions, and invariants.
 func (l *lowering) contractCall(f frame, spec entry, args, values []term, path string, pos token.Pos) ([]term, error) {
-	if err := l.callConditions(spec.impl, values, path, pos); err != nil {
+	if spec.impl != nil {
+		if err := l.callConditions(spec.impl, values, path, pos); err != nil {
+			return nil, err
+		}
+	} else if err := l.specCallConditions(spec, values, path, pos); err != nil {
 		return nil, err
 	}
 	if spec.maxInstructions > 0 {

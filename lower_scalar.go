@@ -219,7 +219,7 @@ func (f frame) readerInterface(input ssa.Value) (term, error) {
 	if err != nil {
 		return term{}, err
 	}
-	if value.sort != readerHandle {
+	if value.sort != readerHandle && value.sort != netConnHandle {
 		return term{}, fmt.Errorf("unsupported Go interface value")
 	}
 	return value, nil

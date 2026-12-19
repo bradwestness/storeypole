@@ -143,7 +143,7 @@ func packageEntries(ir *ssa.Package, specs []specFile, enums map[string]*enumDef
 	return entries, active
 }
 
-func checkExports(pkg *packages.Package, entries []entry) *Diagnostic {
+func checkExports(pkg *packages.Package, entries []entry, excluded map[string]bool) *Diagnostic {
 	seen := make(map[string]bool)
 	for _, e := range entries {
 		if err := bindingError(e, pkg, seen); err != nil {
@@ -155,8 +155,33 @@ func checkExports(pkg *packages.Package, entries []entry) *Diagnostic {
 	for _, name := range pkg.Types.Scope().Names() {
 		if object, ok := pkg.Types.Scope().Lookup(name).(*types.Func); ok && object.Exported() && !seen[name] {
 			pos := pkg.Fset.PositionFor(object.Pos(), false)
+			if excluded[filepath.Clean(pos.Filename)] {
+				continue
+			}
 			return &Diagnostic{Stage: "export", File: display(pos.Filename), Line: pos.Line,
 				Target: name, Message: "exported package function is missing a specification"}
+		}
+	}
+	return nil
+}
+
+func checkPairedExports(pkg *packages.Package, entries []entry, specPath string) *Diagnostic {
+	seen := make(map[string]bool)
+	for _, e := range entries {
+		if err := bindingError(e, pkg, seen); err != nil {
+			d := e.diagnostic("export", e.line, err.Error())
+			return &d
+		}
+		seen[e.name] = true
+	}
+	paired := filepath.Clean(strings.TrimSuffix(specPath, ".v.md"))
+	for _, name := range pkg.Types.Scope().Names() {
+		if object, ok := pkg.Types.Scope().Lookup(name).(*types.Func); ok && object.Exported() && !seen[name] {
+			pos := pkg.Fset.PositionFor(object.Pos(), false)
+			if filepath.Clean(pos.Filename) == paired {
+				return &Diagnostic{Stage: "export", Spec: display(specPath), File: display(pos.Filename), Line: pos.Line,
+					Target: name, Message: "exported package function is missing a specification"}
+			}
 		}
 	}
 	return nil

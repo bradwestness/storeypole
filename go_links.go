@@ -19,6 +19,15 @@ type allowedImport struct {
 type goLinks struct {
 	targets map[goSymbol]entry
 	allowed map[string]map[allowedImport]bool
+	wasm    map[*ssa.Function]wasmCallTarget
+}
+
+func (links goLinks) resolveWasm(callee *ssa.Function) (wasmCallTarget, bool) {
+	if callee == nil || len(links.wasm) == 0 {
+		return wasmCallTarget{}, false
+	}
+	target, ok := links.wasm[callee]
+	return target, ok
 }
 
 func (links goLinks) resolve(source string, callee *ssa.Function) (entry, bool) {
@@ -58,7 +67,7 @@ func calleeSymbol(callee *ssa.Function) (goSymbol, bool) {
 	return goSymbol{pkg: callee.Pkg.Pkg.Path(), name: callee.Name()}, true
 }
 
-func (w *dependencyWorkspace) goLinks(packages []*goVerification) goLinks {
+func (w *dependencyWorkspace) goLinks(packages []*goVerification) (goLinks, *Diagnostic) {
 	links := goLinks{targets: make(map[goSymbol]entry), allowed: w.goImports}
 	for _, current := range packages {
 		for _, e := range current.entries {
@@ -67,5 +76,10 @@ func (w *dependencyWorkspace) goLinks(packages []*goVerification) goLinks {
 			}
 		}
 	}
-	return links
+	wasm, d := w.linkWasmStubs(packages)
+	if d != nil {
+		return links, d
+	}
+	links.wasm = wasm
+	return links, nil
 }

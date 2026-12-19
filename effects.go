@@ -138,6 +138,12 @@ func (a effectAnalysis) allocEffect(node *ssa.Alloc) *effectError {
 		}
 		return nil
 	}
+	if isWaitGroupPointer(node.Type()) {
+		if a.caps&capAsync == 0 {
+			return &effectError{node.Pos(), fmt.Errorf("sync.WaitGroup requires async permission")}
+		}
+		return nil
+	}
 	if ptr, ok := node.Type().Underlying().(*types.Pointer); ok && recordForType(a.entries, ptr.Elem()) != nil {
 		return nil
 	}
@@ -179,15 +185,29 @@ func (a effectAnalysis) call(node *ssa.Call, current *ssa.Function, source strin
 		return nil
 	}
 	if host := goHostPrimitive(call); host.kind != "" {
-		if host.cap&^a.caps != 0 {
-			return &effectError{node.Pos(), fmt.Errorf("call to %s requires %s permission", call.StaticCallee(), host.cap)}
-		}
-		return nil
+		return a.hostCallEffect(node, host, source)
 	}
 	callee := call.StaticCallee()
 	if callee == nil {
 		return &effectError{node.Pos(), fmt.Errorf("dynamic or built-in call %s is unsupported", call.Description())}
 	}
+	if wasmTarget, ok := a.links.resolveWasm(callee); ok {
+		return a.checkCalleeCaps(node.Pos(), wasmTarget.entry.name, wasmTarget.entry.caps)
+	}
+	return a.staticCallEffect(node, current, callee, source)
+}
+
+func (a effectAnalysis) hostCallEffect(node *ssa.Call, host hostPrimitive, source string) *effectError {
+	if host.cap&^a.caps != 0 {
+		return &effectError{node.Pos(), fmt.Errorf("call to %s requires %s permission", node.Common().Description(), host.cap)}
+	}
+	if host.kind == "async_wg_go" {
+		return a.waitGroupGoEffect(node, source)
+	}
+	return nil
+}
+
+func (a effectAnalysis) staticCallEffect(node *ssa.Call, current, callee *ssa.Function, source string) *effectError {
 	if callee.Pkg != current.Pkg {
 		if target, ok := a.links.resolve(source, callee); ok {
 			callee = target.impl
@@ -197,11 +217,18 @@ func (a effectAnalysis) call(node *ssa.Call, current *ssa.Function, source strin
 		return &effectError{node.Pos(), fmt.Errorf("call to %s has an unmodeled effect or requires a permission", callee)}
 	}
 	if target, ok := a.entries[callee]; ok {
-		if excess := target.caps &^ a.caps; excess != 0 {
-			return &effectError{node.Pos(), fmt.Errorf("call to %s widens the caller's permissions by allowing %s", target.name, excess)}
+		if err := a.checkCalleeCaps(node.Pos(), target.name, target.caps); err != nil {
+			return err
 		}
 	}
 	return a.function(callee, source)
+}
+
+func (a effectAnalysis) checkCalleeCaps(pos token.Pos, name string, caps capabilitySet) *effectError {
+	if excess := caps &^ a.caps; excess != 0 {
+		return &effectError{pos, fmt.Errorf("call to %s widens the caller's permissions by allowing %s", name, excess)}
+	}
+	return nil
 }
 
 func isErrorNew(call *ssa.CallCommon) bool {
@@ -218,8 +245,20 @@ func hasImplementation(entries map[*ssa.Function]entry, fn *ssa.Function) bool {
 	return verified
 }
 
+func (a effectAnalysis) waitGroupGoEffect(node *ssa.Call, source string) *effectError {
+	args := node.Common().Args
+	if len(args) != 2 {
+		return &effectError{node.Pos(), fmt.Errorf("WaitGroup.Go requires a task function")}
+	}
+	taskFn, ok := args[1].(*ssa.Function)
+	if !ok || len(taskFn.Params) != 0 || len(taskFn.FreeVars) != 0 || len(taskFn.Blocks) == 0 {
+		return &effectError{node.Pos(), fmt.Errorf("WaitGroup.Go models only static zero-argument package functions")}
+	}
+	return a.function(taskFn, source)
+}
+
 func readerInterfaceEffect(input ssa.Value, position token.Pos) *effectError {
-	if httpReaderType(input.Type()) {
+	if streamInterfaceType(input.Type()) {
 		return nil
 	}
 	return &effectError{position, fmt.Errorf("unsupported Go interface conversion")}

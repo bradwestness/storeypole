@@ -14,7 +14,7 @@ Signature headings use Core's `Name(param: type) -> type` form. Method headings 
 
 `## Interface` declares a spec-only boundary and MUST NOT have a paired `.go` implementation file.
 
-`## Tests` pairs `<name>_test.go.v.md` with `<name>_test.go` and declares zero-argument `bool` or `unit` functions. A Boolean test passes when it returns `true`; a `unit` test passes when it completes without error. `## Expect Failure` matches the declared pipeline `Stage` and optional `Contains` substring against the diagnostic message or target. Solver timeouts or inconclusive results never satisfy `## Expect Failure`.
+`## Tests` pairs `<name>_test.go.v.md` with `<name>_test.go` and declares zero-argument `bool` or `unit` functions. A Boolean test passes when it returns `true`; a `unit` test passes when it completes without error. `## Expect Failure` is permitted on both `## Behavior` negative specimens and `## Tests` suites; it matches the declared pipeline `Stage` and optional `Contains` substring against the diagnostic message or target. Negative specimens with `## Expect Failure` cannot be imported or bound by other modules, and solver timeouts, inconclusive results, or runner budget exhaustion never satisfy `## Expect Failure`.
 
 ## 2. Go values and types
 
@@ -69,7 +69,9 @@ A Go module may place at most one `_*.go.v.md` directory manifest in any directo
 
 - **Modular Go imports:** Cross-package calls to imported Go functions and methods (including `mut` pointer receivers and methods selected via `## Bindings` to `module::Type`) are verified modularly against the imported specification's verified contract. Preconditions are proved at the call site, and postconditions and record invariants are assumed as axioms without inspecting the callee's Go implementation body. Concrete execution runs the linked Go implementation.
 - **Interfaces and bindings:** `## Implements` and `## Bindings` overlay module-level and `module::Type` interface contracts and invariants, proving behavioral subtyping across permissions, limits, signatures, preconditions, postconditions, and record invariants.
-- **Foreign imports and attestation receipts:** Foreign imports require a concrete `## Behavior` boundary with portable types and a passing, matching `verifiedmark-report/0.2` attestation (SHA-256 or BLAKE3) supplied via `--attestations <file>` (including federated workspace bundles) or a sibling `<spec>.verified.json` sidecar. Supported foreign suffixes are `.rs.v.md` (`verifiedmark-rust/0.2`), `.cs.v.md` (`verifiedmark-dotnet/0.2`), `.wasm.v.md` and `.trn.v.md` (`verifiedmark-wasm/0.2`), `.py.v.md` (`verifiedmark-python/0.1`), and `.ts.v.md` (`verifiedmark-ts/0.1`).
+- **Foreign imports, attestation receipts, and executable Wasm ABI:** Foreign imports require a concrete `## Behavior` boundary with portable types and a passing, matching `verifiedmark-report/0.2` attestation (SHA-256 or BLAKE3) supplied via `--attestations <file>` (single reports, workspace bundles, or `[{"spec", "report"}]` receipt arrays) or a sibling `<spec>.verified.json` sidecar. Supported foreign suffixes are `.rs.v.md` (`verifiedmark-rust/0.2`), `.cs.v.md` (`verifiedmark-dotnet/0.2`), `.wasm.v.md` and `.trn.v.md` (`verifiedmark-wasm/0.2`), `.py.v.md` (`verifiedmark-python/0.1`), and `.ts.v.md` (`verifiedmark-ts/0.1`).
+  - For `.wasm.v.md` and `.trn.v.md` imports, the verifier also requires the sibling `<stem>.wasm` binary inside the workspace, validates `extensions.artifact_digests` (`sha256:` or `blake3:`) on the trusted receipt, decodes the import-free WebAssembly 1.0 module with the built-in pure-Go interpreter (`bool`/`i32`/`i64`/`unit` ABI), and fails closed at `dependencies` on absent, stale, or substituted artifacts.
+  - Paired Go code binds calls to verified Wasm exports via an unexported package-level stub annotated with `//storeypole:wasm <module> <export>` (or `<module>::<export>`). SMT proofs verify the Wasm function's preconditions at the call site and assume its verified postconditions; concrete execution runs the verified `.wasm` binary with bounded step limits.
 - **Report digests:** Passing `verify --json` reports populate `digests` (`sha256:<64 hex>`) for each verified relative specification path per `ORACLE.md` §1.3 #7.
 
 ## 5. Contracts, executable checks, and state machines
@@ -88,16 +90,18 @@ Contracts support guarded Boolean expressions (`Given`, `When ... returns`, `Ret
 
 The verifier inspects every paired Go file and its reachable callees, rejecting `cgo`, `//go:linkname`, `//go:cgo_*`, `//go:wasmimport`, package `init` functions, package variable initializers, mutable globals, and any unmodeled call or effect.
 
-| Capability | Modeled Go operations (`verifiedmark-go/0.1`) |
+| Capability | Modeled Go operations |
 | --- | --- |
 | `alloc` | `errors.New` with literal text, heap allocation or non-pointer boxing of non-zero-sized custom error structs, `string`/`[]byte` conversions, `strings.NewReader`, `io.ReadAll`, `encoding/hex.EncodeToString`, and allocating `fs`/`db` calls (`os.OpenRoot`, `ReadFile`, `WriteFile`) |
-| `clock` | `time.Now().Unix()` against the virtual clock |
+| `clock` | `time.Now().Unix()` against the virtual clock (plus pure `time.Unix(sec, nsec)` construction) |
 | `rng` | `math/rand/v2.Int64` and `math/rand/v2.Int64N` against the run's seeded generator |
 | `io` | `os.Stdout.WriteString` against captured virtual stdout |
 | `fs` | `os.OpenRoot(".")` and modeled `(*os.Root).ReadFile`, `WriteFile`, and `Close` against the run's virtual filesystem (workspace-confined relative paths) |
 | `db` | `os.OpenRoot("db")` with hex-encoded keys (`encoding/hex.EncodeToString`, optional `k` prefix) and modeled `(*os.Root).ReadFile`, `WriteFile`, and `Close` against the run's virtual key-value store (distinct from the `fs` root) |
 | `http` | `net/http.Get`, `net/http.Head`, and `net/http.Post` with `strings.NewReader` bodies, `Response.StatusCode`, `Response.Body.Close()`, and `io.ReadAll(Response.Body)` against virtual HTTP fixtures |
+| `net` | `net.Dial("tcp", addr)`, `net.Conn.Write`, `io.WriteString(conn, s)`, `io.ReadAll(conn)`, and `net.Conn.Close` against deterministic virtual socket fixtures (`net tcp '<addr>' -> '<bytes>'` / `-> timeout`, `was called`, `was not called`, `was called with '<bytes>'`); unconfigured or ambient hosts fail closed |
+| `async` | Deterministic single-threaded `context.Background`, `context.TODO`, `context.WithCancel`, `context.WithTimeout` (`async, clock`), `context.WithDeadline` (`async, clock`), `CancelFunc`, `ctx.Err()`, and `sync.WaitGroup` (`Add`, `Done`, `Wait`, and `Go(fn)` for static zero-argument package functions), preserving exact replay determinism in `#### Scenario` and `#### Simulate` and proving cancellation and WaitGroup balance in Z3 |
 
-**Deferred to `verifiedmark-go/0.2`:** `async` (structured concurrency, goroutines, channels) and `net` (raw TCP/UDP/TLS networking) are accepted as Core capability names in permission directives and monotonic narrowing checks, but Go runtime bindings for `async` and `net` are deferred to `verifiedmark-go/0.2`. Any Go source attempting concurrency or raw network calls fails closed at `capabilities`.
+All nine Core §4.2 capabilities (`alloc`, `clock`, `rng`, `io`, `fs`, `db`, `http`, `net`, `async`) have modeled Go bindings. Unmodeled concurrency (`go` statements, channels, closures with captures) and unmodeled network transports fail closed at `capabilities`.
 
 The Go verifier rejects constructs outside its proof and host models. [Conformance matrix](../CONFORMANCE.md)

@@ -183,8 +183,12 @@ func (l *lowering) call(f frame, node *ssa.Call, path string) ([]term, error) {
 	if isErrorNew(call) {
 		return []term{{code: "true", sort: failure}}, nil
 	}
+	host := goHostPrimitive(call)
+	if host.kind == "async_wg_go" {
+		return l.symbolicWaitGroupGo(f, node, path)
+	}
 	inputs := call.Args
-	if call.IsInvoke() {
+	if call.IsInvoke() || isCancelFuncCall(call) {
 		inputs = append([]ssa.Value{call.Value}, inputs...)
 	}
 	args, err := f.arguments(inputs)
@@ -198,9 +202,13 @@ func (l *lowering) call(f frame, node *ssa.Call, path string) ([]term, error) {
 		}
 		return []term{l.define(value)}, nil
 	}
-	if host := goHostPrimitive(call); host.kind != "" {
-		return l.hostCall(host, args, path, node.Pos())
+	if host.kind != "" {
+		return l.hostCall(f, node, host, args, path, node.Pos())
 	}
+	return l.staticCall(f, call, args, path, node.Pos())
+}
+
+func (l *lowering) staticCall(f frame, call *ssa.CallCommon, args []term, path string, pos token.Pos) ([]term, error) {
 	callee := call.StaticCallee()
 	if callee == nil {
 		return nil, fmt.Errorf("cannot lower dynamic call")
@@ -209,10 +217,13 @@ func (l *lowering) call(f frame, node *ssa.Call, path string) ([]term, error) {
 	if err != nil {
 		return nil, err
 	}
-	if linked, ok := l.links.resolve(l.source, callee); ok {
-		return l.contractCall(f, linked, args, values, path, node.Pos())
+	if wasmTarget, ok := l.links.resolveWasm(callee); ok {
+		return l.contractCall(f, wasmTarget.entry, args, values, path, pos)
 	}
-	if err := l.callConditions(callee, values, path, node.Pos()); err != nil {
+	if linked, ok := l.links.resolve(l.source, callee); ok {
+		return l.contractCall(f, linked, args, values, path, pos)
+	}
+	if err := l.callConditions(callee, values, path, pos); err != nil {
 		return nil, err
 	}
 	returns, err := l.function(callee, args, path, f.memory)
@@ -222,7 +233,7 @@ func (l *lowering) call(f frame, node *ssa.Call, path string) ([]term, error) {
 	if len(returns) > 0 {
 		l.mergeMemory(f.memory, returns)
 	}
-	return l.mergeReturns(returns, path, node.Pos())
+	return l.mergeReturns(returns, path, pos)
 }
 
 func (l *lowering) callConditions(callee *ssa.Function, values []term, path string, position token.Pos) error {

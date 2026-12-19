@@ -21,8 +21,20 @@ type failureExpectation struct {
 }
 
 func (e *failureExpectation) matches(d *Diagnostic) bool {
-	return e != nil && d != nil && d.Stage == e.stage &&
+	if e == nil || d == nil || isInconclusiveDiagnostic(d) {
+		return false
+	}
+	return d.Stage == e.stage &&
 		(strings.Contains(d.Message, e.contains) || strings.Contains(d.Target, e.contains))
+}
+
+func isInconclusiveDiagnostic(d *Diagnostic) bool {
+	if d == nil || d.Stage == "tool" {
+		return true
+	}
+	return strings.Contains(d.Message, "Z3 could not decide") ||
+		strings.Contains(d.Message, "symbolic execution budget exceeded") ||
+		strings.Contains(d.Message, "concrete instruction budget exceeded")
 }
 
 func (d *document) expectFailure(spec *specification) error {
@@ -84,31 +96,111 @@ func createSSA(pkg *packages.Package) (*packages.Package, *ssa.Package, error) {
 	return pkg, items[0], nil
 }
 
+func (w *dependencyWorkspace) excludedNegativeFiles() map[string]bool {
+	excluded := make(map[string]bool)
+	for _, path := range w.selected {
+		file := w.files[path]
+		if file.spec.kind == "behavior" && file.spec.expectFailure != nil {
+			excluded[filepath.Clean(strings.TrimSuffix(path, ".v.md"))] = true
+		}
+	}
+	return excluded
+}
+
+func (w *dependencyWorkspace) verifyNegativeBehaviors(ctx context.Context, options VerifyOptions, parent []*goVerification, links goLinks, report *Report) {
+	paths := slices.Clone(w.selected)
+	slices.Sort(paths)
+	for _, path := range paths {
+		file := w.files[path]
+		if file.spec.kind != "behavior" || file.spec.expectFailure == nil || w.satisfiedNegative[path] {
+			continue
+		}
+		partial := newReport()
+		d := w.verifyNegativeBehavior(ctx, options, parent, links, file, &partial)
+		if !recordNegativeOutcome(path, file.spec.expectFailure, d, &partial, report) {
+			return
+		}
+	}
+}
+
+func (w *dependencyWorkspace) verifyNegativeBehavior(ctx context.Context, options VerifyOptions, parent []*goVerification, links goLinks, file specFile, report *Report) *Diagnostic {
+	pkg, ir, err := loadPackage(ctx, filepath.Dir(file.path), w.fset)
+	if err != nil {
+		return suiteDiagnostic(file, "check", err.Error())
+	}
+	enums := packageEnums(pkg.Types)
+	records := packageRecords(pkg.Types, enums)
+	if d := checkInvariants(records, enums, []specFile{file}); d != nil {
+		return d
+	}
+	entries, active := packageEntries(ir, []specFile{file}, enums, records)
+	if d := linkSuiteSources(pkg, ir, active, enums, records, parent); d != nil {
+		return d
+	}
+	run := goVerification{pkg: pkg, ir: ir, files: []specFile{file}, entries: entries, active: active}
+	links, d := w.withWasmLinks(links, &run)
+	if d != nil {
+		return d
+	}
+	if d := checkCapabilities(pkg, ir, []specFile{file}, active, links); d != nil {
+		return d
+	}
+	if d := checkPairedExports(pkg, entries, file.path); d != nil {
+		return d
+	}
+	overlays, d := w.overlays(entries)
+	if d != nil {
+		return d
+	}
+	solver, err := resolveZ3(options)
+	if err != nil {
+		return suiteDiagnostic(file, "tool", err.Error())
+	}
+	run.overlays = overlays
+	if d := run.prove(ctx, active, links, solver, report); d != nil {
+		return d
+	}
+	if d := checkProofBudgets([]*goVerification{&run}); d != nil {
+		return d
+	}
+	if d := run.scenarios(ctx, active, links, report); d != nil {
+		return d
+	}
+	verify := executableVerifier{ctx: ctx, entries: executableEntries(entries), active: active, links: links}
+	return verify.runSimulations(entries, report)
+}
+
 func (w *dependencyWorkspace) verifyTests(ctx context.Context, options VerifyOptions, parent []*goVerification, links goLinks, report *Report) {
 	for _, path := range w.selected {
 		file := w.files[path]
-		if file.spec.kind != "tests" || w.skippedTests[path] {
+		if file.spec.kind != "tests" || w.satisfiedNegative[path] {
 			continue
 		}
 		partial := newReport()
 		d := w.verifySuite(ctx, options, parent, links, file, &partial)
-		if d != nil && !file.spec.expectFailure.matches(d) {
-			report.fail(*d)
+		if !recordNegativeOutcome(path, file.spec.expectFailure, d, &partial, report) {
 			return
 		}
-		if d == nil && file.spec.expectFailure != nil {
-			expectation := file.spec.expectFailure
-			report.fail(Diagnostic{Stage: expectation.stage, Spec: display(path), Line: expectation.line,
-				Message: fmt.Sprintf("expected failure at %s, but the suite passed", expectation.stage)})
-			return
-		}
-		report.Summary.Specs++
-		report.Summary.Proofs += partial.Summary.Proofs
-		report.Summary.Examples += partial.Summary.Examples
-		report.Summary.FuzzRuns += partial.Summary.FuzzRuns
-		report.Summary.StateMachines += partial.Summary.StateMachines
-		report.Summary.Simulations += partial.Summary.Simulations
 	}
+}
+
+func recordNegativeOutcome(path string, expectation *failureExpectation, d *Diagnostic, partial, report *Report) bool {
+	if d != nil && !expectation.matches(d) {
+		report.fail(*d)
+		return false
+	}
+	if d == nil && expectation != nil {
+		report.fail(Diagnostic{Stage: expectation.stage, Spec: display(path), Line: expectation.line,
+			Message: fmt.Sprintf("expected failure at %s, but verification passed", expectation.stage)})
+		return false
+	}
+	report.Summary.Specs++
+	report.Summary.Proofs += partial.Summary.Proofs
+	report.Summary.Examples += partial.Summary.Examples
+	report.Summary.FuzzRuns += partial.Summary.FuzzRuns
+	report.Summary.StateMachines += partial.Summary.StateMachines
+	report.Summary.Simulations += partial.Summary.Simulations
+	return true
 }
 
 func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOptions, parent []*goVerification, links goLinks, file specFile, report *Report) *Diagnostic {
@@ -129,6 +221,11 @@ func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOpt
 	if d := linkSuiteSources(pkg, ir, active, enums, records, parent); d != nil {
 		return d
 	}
+	run := goVerification{pkg: pkg, ir: ir, files: []specFile{file}, entries: entries, active: active}
+	links, d := w.withWasmLinks(links, &run)
+	if d != nil {
+		return d
+	}
 	if d := checkCapabilities(pkg, ir, []specFile{file}, active, links); d != nil {
 		return d
 	}
@@ -139,7 +236,6 @@ func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOpt
 	if err != nil {
 		return suiteDiagnostic(file, "tool", err.Error())
 	}
-	run := goVerification{pkg: pkg, ir: ir, files: []specFile{file}, entries: entries, active: active}
 	if d := run.prove(ctx, active, links, solver, report); d != nil {
 		return d
 	}

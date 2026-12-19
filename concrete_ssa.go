@@ -295,8 +295,12 @@ func concreteUnary(op string, value concreteValue, bits int, checked bool) (conc
 }
 
 func (r *concreteRun) call(frame concreteFrame, call *ssa.CallCommon, overflow overflowMode) ([]concreteValue, error) {
+	host := goHostPrimitive(call)
+	if host.kind == "async_wg_go" {
+		return r.concreteWaitGroupGo(frame, call, overflow)
+	}
 	inputs := call.Args
-	if call.IsInvoke() {
+	if call.IsInvoke() || isCancelFuncCall(call) {
 		inputs = append([]ssa.Value{call.Value}, inputs...)
 	}
 	args, err := frame.arguments(inputs)
@@ -311,12 +315,18 @@ func (r *concreteRun) call(frame concreteFrame, call *ssa.CallCommon, overflow o
 		value, err := concretePrimitive(primitive, args)
 		return []concreteValue{value}, err
 	}
-	if host := goHostPrimitive(call); host.kind != "" {
+	if host.kind != "" {
 		return r.environment.call(host, args)
 	}
 	target := call.StaticCallee()
 	if target == nil {
 		return nil, fmt.Errorf("unsupported dynamic Go call")
+	}
+	if wasmTarget, ok := r.links.resolveWasm(target); ok {
+		if err := r.requirePreconditions(wasmTarget.entry, args); err != nil {
+			return nil, err
+		}
+		return callWasmConcrete(wasmTarget, args)
 	}
 	if linked, ok := r.links.resolve(r.source, target); ok {
 		target = linked.impl

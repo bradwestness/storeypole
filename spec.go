@@ -138,8 +138,8 @@ func (doc *document) checkStructure(spec specification) error {
 	if spec.kind == "" {
 		return doc.errorf("expected ## Behavior, ## Interface, or ## Tests")
 	}
-	if spec.expectFailure != nil && spec.kind != "tests" {
-		return (syntax.Line{Number: spec.expectFailure.line}).Errorf("## Expect Failure requires a ## Tests document")
+	if spec.expectFailure != nil && spec.kind != "tests" && spec.kind != "behavior" {
+		return (syntax.Line{Number: spec.expectFailure.line}).Errorf("## Expect Failure requires a ## Behavior or ## Tests document")
 	}
 	if spec.kind != "behavior" && len(spec.dependencies.implements) != 0 {
 		item := spec.dependencies.implements[0]

@@ -25,6 +25,10 @@ const (
 	httpResponseHandle
 	readerHandle
 	readerPointer
+	netConnHandle
+	asyncContextHandle
+	asyncCancelHandle
+	waitGroupHandle
 	errorPointer
 	errorValue
 	errorValuePointer
@@ -440,5 +444,6 @@ func chooseTerm(condition string, yes, no term) (term, error) {
 }
 
 func isHostHandle(ty sort) bool {
-	return ty == fsRootHandle || ty == stdoutHandle || ty == httpResponseHandle
+	return ty == fsRootHandle || ty == stdoutHandle || ty == httpResponseHandle ||
+		ty == netConnHandle || ty == asyncContextHandle || ty == asyncCancelHandle
 }
