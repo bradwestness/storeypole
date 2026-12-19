@@ -11,11 +11,11 @@ Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verif
 In a Go module using Go 1.26 or newer, add Storeypole as a development tool.
 
 ```sh
-go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0
+go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.3.0
 go tool storeypole help
 ```
 
-For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
+For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.3.0`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
 
 ## Try the refund example
 
@@ -44,7 +44,7 @@ The module path is `github.com/bradwestness/storeypole`, and the library entry p
 
 Use a `# <module>` title, one `## Behavior` section, and an exported package-level function heading for each table, such as `` ### `CanRefund(amount: i64, captured: i64, refunded: i64) -> bool` ``. Table columns follow the parameter order. Add `returns` for a value return and `error` for a trailing error. The frozen `verifiedmark-go/0.1` profile supports scalar and record contracts, inherited policies, and executable cases, scenarios, fuzzing, and simulations. String and byte examples can use spec-local files and fenced case values. [Go profile](profiles/go.md)
 
-Reports use `verifiedmark-report/0.2` and carry `extensions.partial_conformance` while `async`/`net` bindings and executable cross-profile ABI bindings remain open. See [conformance status](CONFORMANCE.md) for the VerifiedMark `v0.2.4` corpus and remaining gaps.
+Reports use `verifiedmark-report/0.2` and carry `extensions.partial_conformance` while broader Go SSA coverage (loops, slices, maps, generics) and non-Wasm foreign runtime ABI bridges remain open. See [conformance status](CONFORMANCE.md) for the VerifiedMark `v0.2.4` corpus and remaining gaps.
 
 ## Development checks
 

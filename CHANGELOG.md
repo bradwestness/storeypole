@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
 ### Added
 
 - Support `## Expect Failure` on `## Behavior` negative specimens in addition to `## Tests`, rejecting imported or bound negative specimens and never allowing solver timeouts, inconclusive results, or runner budget exhaustion to satisfy `## Expect Failure` (4/4 `--probe-core go`).
@@ -62,7 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support for `checked`, `bv`, and `unbounded` arithmetic, strings and `[]byte`, IEEE-754 floats, named enums, mutable records with aliasing checks, interface refinement, closed-world state machines, Mermaid sequences, virtual host scenarios, fuzzing, and deterministic multi-seed simulation replay.
 - Quick-start `examples/refund` and case-study `examples/outyet` examples, project site, and GitHub Wiki documentation.
 
-[Unreleased]: https://github.com/bradwestness/storeypole/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bradwestness/storeypole/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/bradwestness/storeypole/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/bradwestness/storeypole/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/bradwestness/storeypole/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/bradwestness/storeypole/compare/v0.1.0...v0.1.1
