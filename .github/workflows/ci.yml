@@ -86,7 +86,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
-          ref: f123861bc2d4a1dc87532f2a4efddd94caabbf10 # Core 0.3 draft + verifiedmark-go/0.2 and shared execution corpus
+          ref: ba12cc5e6ac998ab6c8b5eb27753b5fff56a3025 # v0.3.0 (frozen verifiedmark-core/0.3, verifiedmark-go/0.2, and shared execution corpus)
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
         if: steps.changes.outputs.code == 'true'
