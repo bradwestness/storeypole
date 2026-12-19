@@ -4,18 +4,18 @@
 
 [Project site](https://storeypole.westness.cc/) · [Wiki](https://github.com/bradwestness/storeypole/wiki)
 
-Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verifiedmark)-style executable Markdown. It pairs a `*.go.v.md` specification with ordinary Go source, generates native tests, and verifies the supported [draft Go profile](profiles/go.md) using the Go type checker, SSA, and Z3. Checked packages have zero Storeypole runtime dependencies.
+Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verifiedmark)-style executable Markdown. It pairs a `*.go.v.md` specification with ordinary Go source, generates native tests, and verifies the frozen [`verifiedmark-go/0.1` Go profile](profiles/go.md) using the Go type checker, SSA, and Z3. Checked packages have zero Storeypole runtime dependencies.
 
 ## Install
 
 In a Go module using Go 1.26 or newer, add Storeypole as a development tool.
 
 ```sh
-go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.1.2
+go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0
 go tool storeypole help
 ```
 
-For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.1.2`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
+For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
 
 ## Try the refund example
 
@@ -42,9 +42,9 @@ The module path is `github.com/bradwestness/storeypole`, and the library entry p
 
 ## Supported format
 
-Use a `# <module>` title, one `## Behavior` section, and an exported package-level function heading for each table, such as `` ### `CanRefund(amount: i64, captured: i64, refunded: i64) -> bool` ``. Table columns follow the parameter order. Add `returns` for a value return and `error` for a trailing error. The draft supports scalar and record contracts, inherited policies, and executable cases, scenarios, fuzzing, and simulations. String and byte examples can use spec-local files and fenced case values. [Draft Go profile](profiles/go.md)
+Use a `# <module>` title, one `## Behavior` section, and an exported package-level function heading for each table, such as `` ### `CanRefund(amount: i64, captured: i64, refunded: i64) -> bool` ``. Table columns follow the parameter order. Add `returns` for a value return and `error` for a trailing error. The frozen `verifiedmark-go/0.1` profile supports scalar and record contracts, inherited policies, and executable cases, scenarios, fuzzing, and simulations. String and byte examples can use spec-local files and fenced case values. [Go profile](profiles/go.md)
 
-Reports use the `verifiedmark-report/0.2` shape and mark the supported profile as partial. See [conformance status](CONFORMANCE.md) for the 0.2.0 corpus and verification gaps.
+Reports use `verifiedmark-report/0.2` and carry `extensions.partial_conformance` while `async`/`net` bindings and executable cross-profile ABI bindings remain open. See [conformance status](CONFORMANCE.md) for the VerifiedMark `v0.2.4` corpus and remaining gaps.
 
 ## Development checks
 
