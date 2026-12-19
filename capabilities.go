@@ -37,7 +37,7 @@ func capabilities(names []string) capabilitySet {
 	return result
 }
 
-func (c capabilitySet) String() string {
+func (c capabilitySet) names() []string {
 	var names []string
 	for _, item := range capabilityNames {
 		if c&item.bit != 0 {
@@ -45,7 +45,11 @@ func (c capabilitySet) String() string {
 		}
 	}
 	if len(names) == 0 {
-		return "pure"
+		return []string{"pure"}
 	}
-	return strings.Join(names, ", ")
+	return names
+}
+
+func (c capabilitySet) String() string {
+	return strings.Join(c.names(), ", ")
 }

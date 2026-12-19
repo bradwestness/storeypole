@@ -102,7 +102,16 @@ func newProof(e entry, l lowering, z3 string) (*proof, error) {
 			return nil, fmt.Errorf("unsupported return values")
 		}
 	}
-	l.require("true", disjunction(paths...), e.impl.Pos(), "implementation must return on every reachable path")
+	if len(returns) == 0 && hasPostconditions(e.contracts) {
+		l.require("true", "false", e.impl.Pos(), "implementation has no normal return path to satisfy postconditions")
+	} else {
+		for _, p := range l.panics {
+			if p.isConst && e.expectedFaults[p.fault] {
+				paths = append(paths, p.path)
+			}
+		}
+		l.require("true", disjunction(paths...), e.impl.Pos(), "implementation must return on every reachable path")
+	}
 	return &proof{
 		aliases: aliases, recordGivens: recordGivens, instructions: l.steps, entry: e, inputs: inputs, domains: conjunction(append(inputs.domains, l.environment...)...), givens: givens, returns: returns, safe: l.safety,
 		solver: solver{path: z3, program: smtProgram(append(flattenInputs(inputs.args), l.external...), l.definitions)},

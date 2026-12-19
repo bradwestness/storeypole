@@ -53,8 +53,15 @@ func TestVerifyCLIWithAttestationsBundle(t *testing.T) {
 	specText := "# sample\n## Imports\n- `calc.py.v.md`\n## Behavior\n### `Value(x: i64) -> i64`\n- Returns `result == x`\n"
 	writeFile(t, filepath.Join(dir, "sample.go.v.md"), specText)
 	foreignText := "# calc\n## Permissions\n- Only: `pure`\n## Behavior\n### `calc(x: i64) -> i64`\n- Returns `result == x`\n"
+	foreignSrc := "def calc(x: int) -> int:\n    return x\n"
 	writeFile(t, filepath.Join(dir, "calc.py.v.md"), foreignText)
-	bundle := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","passed":true,"diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.2","profile":"verifiedmark-python/0.1","passed":true,"diagnostics":[],"digests":{"calc.py.v.md":"sha256:%x"}}]}`, sha256.Sum256([]byte(foreignText)))
+	writeFile(t, filepath.Join(dir, "calc.py"), foreignSrc)
+	specDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreignText)))
+	srcDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreignSrc)))
+	bundle := fmt.Sprintf(
+		`{"schema_version":"verifiedmark-report/0.3","passed":true,"stage":"ok","diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.3","profile":"verifiedmark-python/0.2","passed":true,"stage":"ok","diagnostics":[],"digests":{"calc.py.v.md":%q},"evidence":[{"spec":"calc.py.v.md","spec_digest":%q,"core":"verifiedmark-core/0.3","profile":"verifiedmark-python/0.2","effective_policy":{"permissions":{"mode":"only","capabilities":["pure"]},"overflow":"checked"},"checked_inputs":{"calc.py":%q},"eligible":true}]}]}`,
+		specDigest, specDigest, srcDigest,
+	)
 	bundlePath := filepath.Join(dir, "receipts.json")
 	writeFile(t, bundlePath, bundle)
 

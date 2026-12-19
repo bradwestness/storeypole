@@ -21,6 +21,8 @@ type dependencyWorkspace struct {
 	refinements       map[string][]refinementRequest
 	importGraph       map[string][]dependencyEdge
 	goImports         map[string]map[allowedImport]bool
+	checkedFiles      map[string][]string
+	sequenceTargets   map[sequenceKey]map[string]string
 	wasmModules       map[string]*wasmModuleBinding
 	wasmImports       map[string]map[string]*wasmModuleBinding
 }
@@ -38,6 +40,7 @@ func newDependencies(selected []string, attestations []byte) *dependencyWorkspac
 		files: make(map[string]specFile), foreign: make(map[string]specFile), selected: slices.Clone(selected),
 		catalogs:    make(map[string]map[string][]string),
 		refinements: make(map[string][]refinementRequest), importGraph: make(map[string][]dependencyEdge), goImports: make(map[string]map[allowedImport]bool),
+		checkedFiles: make(map[string][]string), sequenceTargets: make(map[sequenceKey]map[string]string),
 		wasmModules: make(map[string]*wasmModuleBinding), wasmImports: make(map[string]map[string]*wasmModuleBinding),
 	}
 }
@@ -149,7 +152,7 @@ func (w *dependencyWorkspace) resolveFile(file specFile) *Diagnostic {
 			return d
 		}
 	}
-	return nil
+	return w.resolveSequences(file)
 }
 
 func (w *dependencyWorkspace) resolveBinding(binding bindingDecl) *Diagnostic {

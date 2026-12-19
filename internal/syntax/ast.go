@@ -17,6 +17,7 @@ type DocumentAST struct {
 	Sequences     []any
 	Topology      string
 	ExpectFailure map[string]string
+	singleRunFuzz []Fuzz
 }
 
 // PermissionAST records the capability policy as written in the spec.

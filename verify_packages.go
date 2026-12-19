@@ -60,6 +60,9 @@ func (w *dependencyWorkspace) packages(ctx context.Context, report *Report) []*g
 			return nil
 		}
 		entries, active := packageEntries(ir, groups[dir], enums, records)
+		for _, file := range groups[dir] {
+			w.recordCheckedFiles(file.path, pkg.GoFiles)
+		}
 		items = append(items, &goVerification{pkg: pkg, ir: ir, files: groups[dir], entries: entries, active: active})
 	}
 	return items
@@ -110,22 +113,36 @@ func (w *dependencyWorkspace) verifyProduction(ctx context.Context, options Veri
 	if d := checkProofBudgets(items); d != nil {
 		return d
 	}
-	return verifyExecutableItems(ctx, items, active, links, report)
+	return w.verifyExecutableItems(ctx, items, active, links, report)
 }
 
-func verifyExecutableItems(ctx context.Context, items []*goVerification, active map[*ssa.Function]entry, links goLinks, report *Report) *Diagnostic {
+func (w *dependencyWorkspace) verifyExecutableItems(ctx context.Context, items []*goVerification, active map[*ssa.Function]entry, links goLinks, report *Report) *Diagnostic {
+	bySpec := entriesBySpec(items)
 	for _, item := range items {
-		if d := item.scenarios(ctx, active, links, report); d != nil {
+		if d := item.scenarios(ctx, active, links, bySpec, w.sequenceTargets, report); d != nil {
 			return d
 		}
 	}
 	for _, item := range items {
-		verify := executableVerifier{ctx: ctx, entries: executableEntries(item.entries), active: active, links: links}
+		verify := executableVerifier{ctx: ctx, entries: executableEntries(item.entries), bySpec: bySpec, sequenceTargets: w.sequenceTargets, active: active, links: links}
 		if d := verify.runSimulations(item.entries, report); d != nil {
 			return d
 		}
 	}
 	return nil
+}
+
+func entriesBySpec(items []*goVerification) map[string]map[string]entry {
+	result := make(map[string]map[string]entry)
+	for _, item := range items {
+		for _, e := range item.entries {
+			if result[e.spec] == nil {
+				result[e.spec] = make(map[string]entry)
+			}
+			result[e.spec][e.name] = e
+		}
+	}
+	return result
 }
 
 func (w *dependencyWorkspace) verifyNegativeAndTests(ctx context.Context, options VerifyOptions, items []*goVerification, links goLinks, report *Report) {
@@ -188,8 +205,8 @@ func (p *goVerification) prove(ctx context.Context, active map[*ssa.Function]ent
 	return nil
 }
 
-func (p *goVerification) scenarios(ctx context.Context, active map[*ssa.Function]entry, links goLinks, report *Report) *Diagnostic {
-	verify := executableVerifier{ctx: ctx, entries: executableEntries(p.entries), active: active, links: links}
+func (p *goVerification) scenarios(ctx context.Context, active map[*ssa.Function]entry, links goLinks, bySpec map[string]map[string]entry, targets map[sequenceKey]map[string]string, report *Report) *Diagnostic {
+	verify := executableVerifier{ctx: ctx, entries: executableEntries(p.entries), bySpec: bySpec, sequenceTargets: targets, active: active, links: links}
 	for _, e := range p.entries {
 		for _, row := range e.rows {
 			if d := verify.example(e, row); d != nil {

@@ -67,7 +67,7 @@ func parseSpec(args []string, stdout, stderr io.Writer) error {
 	flags := flag.NewFlagSet("parse", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() { _, _ = fmt.Fprintln(stderr, usage) }
-	asJSON := flags.Bool("json", true, "write a VerifiedMark v0.2 AST JSON document")
+	asJSON := flags.Bool("json", true, "write a VerifiedMark v0.3 AST JSON document")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -119,9 +119,9 @@ func verify(args []string, stdout, stderr io.Writer) error {
 		_, _ = fmt.Fprintln(stderr, usage)
 		flags.PrintDefaults()
 	}
-	asJSON := flags.Bool("json", false, "write a VerifiedMark v0.2 JSON report")
+	asJSON := flags.Bool("json", false, "write a VerifiedMark v0.3 JSON report")
 	z3 := flags.String("z3", "z3", "Z3 executable or absolute path")
-	attestations := flags.String("attestations", "", "optional VerifiedMark v0.2 attestation bundle file")
+	attestations := flags.String("attestations", "", "optional VerifiedMark v0.3 attestation bundle file")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil

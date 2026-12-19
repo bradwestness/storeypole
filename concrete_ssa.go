@@ -2,6 +2,7 @@ package storeypole
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/constant"
 	"go/token"
@@ -28,10 +29,13 @@ type concreteFrame struct {
 }
 
 type invocation struct {
-	target string
-	inputs map[string]any
-	output []concreteValue
-	stdout string
+	target       string
+	inputs       map[string]any
+	output       []concreteValue
+	stdout       string
+	httpCounts   map[httpKey]int
+	fault        string
+	faultSettled bool
 }
 
 func newConcreteRun(ctx context.Context, environment *virtualHost) *concreteRun {
@@ -51,12 +55,18 @@ func (r *concreteRun) invoke(e entry, args []concreteValue) (invocation, error) 
 		current.inputs[p.name], args[i] = value.report(), value
 	}
 	start := r.environment.stdout.Len()
+	beforeHTTP := r.environment.httpCounts()
 	values, err := r.function(e.impl, args, e.overflow)
 	if len(values) != 0 {
 		values[0].enum = e.enums[e.result]
 	}
 	current.output = values
 	current.stdout = r.environment.stdout.String()[start:]
+	current.httpCounts = r.environment.httpDelta(beforeHTTP)
+	var faultErr modeledFaultError
+	if errors.As(err, &faultErr) {
+		current.fault = faultErr.fault
+	}
 	r.calls = append(r.calls, current)
 	return current, err
 }
@@ -122,6 +132,8 @@ func (r *concreteRun) block(frame concreteFrame, block, previous *ssa.BasicBlock
 				return block.Succs[0], nil, nil
 			}
 			return block.Succs[1], nil, nil
+		case *ssa.Panic:
+			return nil, nil, concretePanic(frame, block.Parent(), node)
 		default:
 			if err := r.assign(frame, inst, overflow); err != nil {
 				return nil, nil, fmt.Errorf("%s: %w", block.Parent(), err)

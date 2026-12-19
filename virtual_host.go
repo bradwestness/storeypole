@@ -124,6 +124,24 @@ func (h *virtualHost) advance(expr string) error {
 	return err
 }
 
+func (h *virtualHost) httpCounts() map[httpKey]int {
+	counts := make(map[httpKey]int, len(h.requests))
+	for k, list := range h.requests {
+		counts[k] = len(list)
+	}
+	return counts
+}
+
+func (h *virtualHost) httpDelta(before map[httpKey]int) map[httpKey]int {
+	delta := make(map[httpKey]int, len(h.requests))
+	for k, list := range h.requests {
+		if n := len(list) - before[k]; n > 0 {
+			delta[k] = n
+		}
+	}
+	return delta
+}
+
 func (h *virtualHost) checkState(expr string) (bool, any, bool) {
 	if fields := syntax.MatchStore(expr); fields != nil {
 		value, present := h.store(fields[1])[scenarioText(fields[2])]
@@ -148,6 +166,9 @@ func checkCallLog(calls []string, directive string) (bool, any, bool) {
 	case "was not called":
 		return len(calls) == 0, len(calls), true
 	default:
+		if count, lastCall, ok := syntax.MatchHTTPCalledCount(directive); ok && !lastCall {
+			return len(calls) == count, len(calls), true
+		}
 		body := scenarioText(strings.TrimPrefix(directive, "was called with "))
 		for _, call := range calls {
 			if body == call {

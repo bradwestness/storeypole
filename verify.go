@@ -43,6 +43,7 @@ func Verify(ctx context.Context, paths []string, options VerifyOptions) Report {
 	workspace.verify(ctx, options, &report)
 	if report.Passed {
 		workspace.populateDigests(&report)
+		workspace.populateEvidence(&report)
 	}
 	return report
 }

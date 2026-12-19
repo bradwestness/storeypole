@@ -152,6 +152,22 @@ func readCoreSections(model *DocumentAST, sections []Section) error {
 			}
 		}
 	}
+	return checkCoreSingleRunFuzz(model)
+}
+
+func checkCoreSingleRunFuzz(model *DocumentAST) error {
+	if len(model.singleRunFuzz) == 0 {
+		return nil
+	}
+	constants := make(map[string]string, len(model.Constants))
+	for _, c := range model.Constants {
+		constants[c.Name] = c.Raw
+	}
+	for _, suite := range model.singleRunFuzz {
+		if err := CheckSingleRunFuzz(suite, constants); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

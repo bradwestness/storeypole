@@ -120,7 +120,7 @@ func ParseManifest(r io.Reader) ASTReport {
 }
 
 func goAST(spec specification, kind string, err error) ASTReport {
-	report := ASTReport{SchemaVersion: "verifiedmark-ast/0.2", Profile: goProfileID, Diagnostics: []Diagnostic{}}
+	report := ASTReport{SchemaVersion: astSchemaVersion, Profile: goProfileID, Diagnostics: []Diagnostic{}}
 	if err != nil {
 		diagnostic := parseDiagnostic(err)
 		diagnostic.Severity = "error"

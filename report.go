@@ -2,22 +2,61 @@ package storeypole
 
 import "runtime/debug"
 
-const goProfileID = "verifiedmark-go/0.1"
+const (
+	coreVersionID       = "verifiedmark-core/0.3"
+	goProfileID         = "verifiedmark-go/0.2"
+	reportSchemaVersion = "verifiedmark-report/0.3"
+	astSchemaVersion    = "verifiedmark-ast/0.3"
+)
 
 var toolVersion = moduleVersion()
 
-// Report is the VerifiedMark v0.2 machine-readable result for the supported Go checks.
+// Report is the VerifiedMark v0.3 machine-readable result for the supported Go checks.
 type Report struct {
-	SchemaVersion string            `json:"schema_version"`
-	Profile       string            `json:"profile"`
-	Tool          ToolIdentity      `json:"tool"`
-	Passed        bool              `json:"passed"`
-	Stage         string            `json:"stage"`
-	Message       string            `json:"message"`
-	Summary       Summary           `json:"summary"`
-	Diagnostics   []Diagnostic      `json:"diagnostics"`
-	Digests       map[string]string `json:"digests,omitempty"`
-	Extensions    map[string]any    `json:"extensions"`
+	SchemaVersion string                 `json:"schema_version"`
+	Profile       string                 `json:"profile"`
+	Tool          ToolIdentity           `json:"tool"`
+	Passed        bool                   `json:"passed"`
+	Stage         string                 `json:"stage"`
+	Message       string                 `json:"message"`
+	Summary       Summary                `json:"summary"`
+	Diagnostics   []Diagnostic           `json:"diagnostics"`
+	Digests       map[string]string      `json:"digests,omitempty"`
+	Evidence      []VerificationEvidence `json:"evidence,omitempty"`
+	Extensions    map[string]any         `json:"extensions"`
+}
+
+// VerificationEvidence records per-subject federation evidence (SPEC.md §10.4).
+type VerificationEvidence struct {
+	Spec            string            `json:"spec"`
+	SpecDigest      string            `json:"spec_digest"`
+	Core            string            `json:"core"`
+	Profile         string            `json:"profile"`
+	EffectivePolicy EffectivePolicy   `json:"effective_policy"`
+	CheckedInputs   map[string]string `json:"checked_inputs"`
+	Artifact        *ArtifactBinding  `json:"artifact,omitempty"`
+	Eligible        bool              `json:"eligible"`
+}
+
+// EffectivePolicy records resolved permissions, overflow mode, and limits.
+type EffectivePolicy struct {
+	Permissions EffectivePermissions `json:"permissions"`
+	Overflow    string               `json:"overflow"`
+	Limits      map[string]string    `json:"limits,omitempty"`
+}
+
+// EffectivePermissions records the resolved capability boundary.
+type EffectivePermissions struct {
+	Mode         string   `json:"mode"`
+	Capabilities []string `json:"capabilities"`
+	Denied       []string `json:"denied,omitempty"`
+}
+
+// ArtifactBinding identifies an executable artifact and its ABI.
+type ArtifactBinding struct {
+	Path   string `json:"path"`
+	Digest string `json:"digest"`
+	ABI    string `json:"abi"`
 }
 
 // ToolIdentity identifies the verifier that produced a report.
@@ -60,7 +99,7 @@ type Witness struct {
 
 func newReport() Report {
 	return Report{
-		SchemaVersion: "verifiedmark-report/0.2", Profile: goProfileID,
+		SchemaVersion: reportSchemaVersion, Profile: goProfileID,
 		Tool: ToolIdentity{Name: "storeypole", Version: toolVersion}, Passed: true,
 		Stage: "ok", Message: "Supported Go profile checks passed.",
 		Diagnostics: []Diagnostic{}, Extensions: map[string]any{"partial_conformance": true},

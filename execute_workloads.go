@@ -2,7 +2,9 @@ package storeypole
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"reflect"
 	"strings"
@@ -12,10 +14,12 @@ import (
 )
 
 type executableVerifier struct {
-	ctx     context.Context
-	entries map[string]entry
-	active  map[*ssa.Function]entry
-	links   goLinks
+	ctx             context.Context
+	entries         map[string]entry
+	bySpec          map[string]map[string]entry
+	sequenceTargets map[sequenceKey]map[string]string
+	active          map[*ssa.Function]entry
+	links           goLinks
 }
 
 func executableEntries(entries []entry) map[string]entry {
@@ -37,42 +41,110 @@ func (v executableVerifier) scenario(e entry, suite syntax.Scenario, names map[s
 	scope := v.scope(e, host, names)
 	var current invocation
 	for _, step := range suite.Steps {
-		var err error
-		switch step.Kind {
-		case "Given":
-			err = host.setup(step.Expression)
-		case "When":
-			if syntax.IsClockAdvance(step.Expression) {
-				err = host.advance(step.Expression)
-			} else {
-				current, err = scope.scenarioCall(step.Expression)
-			}
-		case "Then":
-			ok, actual, assertErr := scope.scenarioAssertion(current, step.Expression)
-			if !ok && assertErr == nil {
-				return executableFailure(e, "scenario", "scenario", step.Line, host.seed, current.inputs, step.Expression, actual,
-					fmt.Sprintf("scenario %q failed: %s", suite.Label, step.Expression))
-			}
-			err = assertErr
+		if d := runScenarioStep(e, suite.Label, host, scope, &current, step); d != nil {
+			return d
 		}
-		if err != nil {
-			return executableFailure(e, "scenario", "scenario", step.Line, host.seed, current.inputs, step.Expression, nil,
-				fmt.Sprintf("scenario %q: %v", suite.Label, err))
-		}
+	}
+	if current.fault != "" && !current.faultSettled {
+		return executableFailure(e, "scenario", "scenario", suite.Line, host.seed, current.inputs, nil, current.fault,
+			fmt.Sprintf("scenario %q: unhandled modeled failure %q", suite.Label, current.fault))
 	}
 	return nil
 }
 
+func runScenarioStep(e entry, label string, host *virtualHost, scope concreteScope, current *invocation, step syntax.ScenarioStep) *Diagnostic {
+	switch step.Kind {
+	case "Given":
+		if current.fault != "" && !current.faultSettled {
+			return scenarioStepError(e, label, step, host.seed, *current, fmt.Errorf("unhandled modeled failure %q", current.fault))
+		}
+		if err := host.setup(step.Expression); err != nil {
+			return scenarioStepError(e, label, step, host.seed, *current, err)
+		}
+	case "When":
+		return runScenarioWhen(e, label, host, scope, current, step)
+	case "Then":
+		return runScenarioThen(e, label, host, scope, current, step)
+	}
+	return nil
+}
+
+func runScenarioWhen(e entry, label string, host *virtualHost, scope concreteScope, current *invocation, step syntax.ScenarioStep) *Diagnostic {
+	if current.fault != "" && !current.faultSettled {
+		return scenarioStepError(e, label, step, host.seed, *current, fmt.Errorf("unhandled modeled failure %q", current.fault))
+	}
+	if syntax.IsClockAdvance(step.Expression) {
+		if err := host.advance(step.Expression); err != nil {
+			return scenarioStepError(e, label, step, host.seed, *current, err)
+		}
+		return nil
+	}
+	next, err := scope.scenarioCall(step.Expression)
+	var faultErr modeledFaultError
+	if err != nil && errors.As(err, &faultErr) {
+		*current = next
+		return nil
+	}
+	if err != nil {
+		return scenarioStepError(e, label, step, host.seed, next, err)
+	}
+	*current = next
+	return nil
+}
+
+func runScenarioThen(e entry, label string, host *virtualHost, scope concreteScope, current *invocation, step syntax.ScenarioStep) *Diagnostic {
+	if wantFault, ok := syntax.MatchFailsWith(step.Expression); ok {
+		if current.target == "" {
+			return scenarioStepError(e, label, step, host.seed, *current, fmt.Errorf("fails with requires a previous invocation"))
+		}
+		if current.fault == "" {
+			return executableFailure(e, "scenario", "scenario", step.Line, host.seed, current.inputs, wantFault, invocationValue(*current).report(),
+				fmt.Sprintf("scenario %q failed: expected modeled failure %q, but invocation returned normally", label, wantFault))
+		}
+		if current.fault != wantFault {
+			return executableFailure(e, "scenario", "scenario", step.Line, host.seed, current.inputs, wantFault, current.fault,
+				fmt.Sprintf("scenario %q failed: expected modeled failure %q, got %q", label, wantFault, current.fault))
+		}
+		current.faultSettled = true
+		return nil
+	}
+	if current.fault != "" && !current.faultSettled {
+		return scenarioStepError(e, label, step, host.seed, *current, fmt.Errorf("unhandled modeled failure %q; settle with 'fails with' first", current.fault))
+	}
+	ok, actual, err := scope.scenarioAssertion(*current, step.Expression)
+	if err != nil {
+		return scenarioStepError(e, label, step, host.seed, *current, err)
+	}
+	if !ok {
+		return executableFailure(e, "scenario", "scenario", step.Line, host.seed, current.inputs, step.Expression, actual,
+			fmt.Sprintf("scenario %q failed: %s", label, step.Expression))
+	}
+	return nil
+}
+
+func scenarioStepError(e entry, label string, step syntax.ScenarioStep, seed uint64, current invocation, err error) *Diagnostic {
+	return executableFailure(e, "scenario", "scenario", step.Line, seed, current.inputs, step.Expression, nil,
+		fmt.Sprintf("scenario %q: %v", label, err))
+}
+
 func (s concreteScope) scenarioCall(source string) (invocation, error) {
+	return s.scenarioCallIn(source, s.entries)
+}
+
+func (s concreteScope) scenarioCallIn(source string, entries map[string]entry) (invocation, error) {
 	expr, err := syntax.ParseExpr(source)
 	if err != nil {
 		return invocation{}, err
 	}
-	target, known := s.entries[expr.Text]
+	target, known := entries[expr.Text]
 	if expr.Op != "call" || !known {
 		return invocation{}, fmt.Errorf("scenario call must name a specified function, got %q", source)
 	}
-	args, err := s.arguments(expr.Args)
+	argScope := s
+	if target.records != nil {
+		argScope.records = target.records
+	}
+	args, err := argScope.arguments(expr.Args)
 	if err != nil {
 		return invocation{}, err
 	}
@@ -80,6 +152,15 @@ func (s concreteScope) scenarioCall(source string) (invocation, error) {
 }
 
 func (s concreteScope) scenarioAssertion(current invocation, expr string) (bool, any, error) {
+	if fields := syntax.MatchHTTP(expr); fields != nil {
+		if count, lastCall, ok := syntax.MatchHTTPCalledCount(fields[3]); ok && lastCall {
+			if current.target == "" {
+				return false, nil, fmt.Errorf("HTTP last-call count assertion requires a previous function invocation")
+			}
+			got := current.httpCounts[httpKey{method: fields[1], url: scenarioText(fields[2])}]
+			return got == count, got, nil
+		}
+	}
 	if ok, actual, known := s.run.environment.checkState(expr); known {
 		return ok, actual, nil
 	}
@@ -87,6 +168,9 @@ func (s concreteScope) scenarioAssertion(current invocation, expr string) (bool,
 		return false, nil, fmt.Errorf("assertion requires a previous invocation")
 	}
 	target, rest, _ := strings.Cut(expr, " ")
+	if target == "returns" && current.fault != "" {
+		return false, current.fault, fmt.Errorf("invocation failed with %q and has no return value", current.fault)
+	}
 	operator, operand, _ := strings.Cut(strings.TrimSpace(rest), " ")
 	actual := invocationValue(current)
 	if target == "stdout" {
@@ -122,19 +206,45 @@ func executableFailure(e entry, stage, kind string, line int, seed uint64, input
 	return &d
 }
 
+type compiledSimStep struct {
+	name   string
+	source string
+	expr   *syntax.Expr
+	line   int
+}
+
+func compileSimulationSteps(suite syntax.Simulation) ([]compiledSimStep, error) {
+	steps := suite.Steps
+	if len(steps) == 0 {
+		steps = make([]syntax.SimulationStep, 0, len(suite.Properties))
+		for _, prop := range suite.Properties {
+			steps = append(steps, syntax.SimulationStep{Expression: prop, Line: suite.Line})
+		}
+	}
+	compiled := make([]compiledSimStep, 0, len(steps))
+	for _, step := range steps {
+		node, err := syntax.ParseExpr(step.Expression)
+		if err != nil {
+			return nil, err
+		}
+		compiled = append(compiled, compiledSimStep{name: step.Name, source: step.Expression, expr: node, line: step.Line})
+	}
+	return compiled, nil
+}
+
 func (v executableVerifier) simulation(e entry, suite syntax.Simulation, names map[string]concreteValue, report *Report) *Diagnostic {
-	properties, err := executableProperties(suite.Properties)
+	steps, err := compileSimulationSteps(suite)
 	if err != nil {
 		return executableFailure(e, "simulate", "simulate", suite.Line, suite.Start, nil, nil, nil, err.Error())
 	}
 	for offset := range suite.Seeds {
 		seed := suite.Start + uint64(offset)
-		run, diagnostic := v.simulateSeed(e, suite, properties, names, seed)
+		run, diagnostic := v.simulateSeed(e, suite, steps, names, seed)
 		if diagnostic != nil {
 			return diagnostic
 		}
 		if offset == 0 {
-			replay, diagnostic := v.simulateSeed(e, suite, properties, names, seed)
+			replay, diagnostic := v.simulateSeed(e, suite, steps, names, seed)
 			if diagnostic != nil {
 				return diagnostic
 			}
@@ -147,18 +257,40 @@ func (v executableVerifier) simulation(e entry, suite syntax.Simulation, names m
 	return nil
 }
 
-func (v executableVerifier) simulateSeed(e entry, suite syntax.Simulation, properties []*syntax.Expr, names map[string]concreteValue, seed uint64) (*concreteRun, *Diagnostic) {
+func (v executableVerifier) simulateSeed(e entry, suite syntax.Simulation, steps []compiledSimStep, names map[string]concreteValue, seed uint64) (*concreteRun, *Diagnostic) {
 	host := newVirtualHost(seed)
-	scope := v.scope(e, host, names)
+	bindings := maps.Clone(names)
+	if bindings == nil {
+		bindings = make(map[string]concreteValue)
+	}
+	scope := v.scope(e, host, bindings)
 	for _, prestate := range suite.Given {
 		if err := host.setup(prestate); err != nil {
 			return nil, executableFailure(e, "simulate", "simulate", suite.Line, seed, nil, prestate, nil, err.Error())
 		}
 	}
-	source, err := scope.checkProperties(properties, suite.Properties)
-	if err != nil {
-		inputs, actual := scope.lastInvocation()
-		return nil, executableFailure(e, "simulate", "simulate", suite.Line, seed, inputs, source, actual, err.Error())
+	for _, step := range steps {
+		if err := scope.run.ctx.Err(); err != nil {
+			return nil, executableFailure(e, "simulate", "simulate", step.line, seed, nil, step.source, nil, err.Error())
+		}
+		if step.name != "" {
+			val, err := scope.value(step.expr)
+			if err != nil {
+				inputs, actual := scope.lastInvocation()
+				return nil, executableFailure(e, "simulate", "simulate", step.line, seed, inputs, step.source, actual, fmt.Sprintf("binding %s: %v", step.name, err))
+			}
+			scope.names[step.name] = val
+			continue
+		}
+		passed, err := scope.boolean(step.expr)
+		if err != nil {
+			inputs, actual := scope.lastInvocation()
+			return nil, executableFailure(e, "simulate", "simulate", step.line, seed, inputs, step.source, actual, fmt.Sprintf("property %q: %v", step.source, err))
+		}
+		if !passed {
+			inputs, actual := scope.lastInvocation()
+			return nil, executableFailure(e, "simulate", "simulate", step.line, seed, inputs, step.source, actual, fmt.Sprintf("property falsified: %s", step.source))
+		}
 	}
 	return scope.run, nil
 }

@@ -68,13 +68,18 @@ func TestWasmFederationProvesAndExecutesImportedArtifact(t *testing.T) {
 
 	dir := samplePackage(t, consumerSpec, consumerCode)
 	writeDependencySpec(t, dir, "native.wasm.v.md", foreignSpec)
+	const foreignSrc = "(module native (fn inc (params (val value i64)) (eff) (ret i64) (body (ret (add value 1)))))\n"
+	writeDependencySpec(t, dir, "native.trn", foreignSrc)
 	incBytes := wasmIncI64("inc")
 	writeDependencyBytes(t, dir, "native.wasm", incBytes)
 
-	// Orchestrator array receipt bundle with SHA-256 spec digest + BLAKE3 artifact digest.
+	// Orchestrator array receipt bundle with Core 0.3 evidence[], SHA-256 spec/input digests + BLAKE3 artifact digest.
+	specHash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreignSpec)))
+	srcHash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreignSrc)))
+	artHash := fmt.Sprintf("blake3:%x", blake3.Sum256(incBytes))
 	receipts := fmt.Sprintf(
-		`[{"spec":"native.wasm.v.md","report":{"schema_version":"verifiedmark-report/0.2","profile":"verifiedmark-wasm/0.2","passed":true,"stage":"ok","diagnostics":[],"digests":{"native.wasm.v.md":"sha256:%x"},"extensions":{"artifact_digests":{"native.wasm":"blake3:%x"}}}}]`,
-		sha256.Sum256([]byte(foreignSpec)), blake3.Sum256(incBytes),
+		`[{"spec":"native.wasm.v.md","report":{"schema_version":"verifiedmark-report/0.3","profile":"verifiedmark-wasm/0.3","passed":true,"stage":"ok","diagnostics":[],"digests":{"native.wasm.v.md":%q},"evidence":[{"spec":"native.wasm.v.md","spec_digest":%q,"core":"verifiedmark-core/0.3","profile":"verifiedmark-wasm/0.3","effective_policy":{"permissions":{"mode":"only","capabilities":["pure"]},"overflow":"checked"},"checked_inputs":{"native.trn":%q},"artifact":{"path":"native.wasm","digest":%q,"abi":"wasm-core-v1"},"eligible":true}]}}]`,
+		specHash, specHash, srcHash, artHash,
 	)
 	receiptPath := filepath.Join(dir, "receipts.json")
 	writeDependencySpec(t, dir, "receipts.json", receipts)
@@ -86,6 +91,15 @@ func TestWasmFederationProvesAndExecutesImportedArtifact(t *testing.T) {
 
 	// Missing receipt fails closed at dependencies.
 	rejected(t, storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{}), "dependencies")
+
+	// Ineligible evidence fails closed at dependencies.
+	writeDependencySpec(t, dir, "receipts.json", strings.Replace(receipts, `"eligible":true`, `"eligible":false`, 1))
+	rejected(t, storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{Attestations: receiptPath}), "dependencies")
+
+	// Unsupported artifact.abi fails closed at dependencies.
+	writeDependencySpec(t, dir, "receipts.json", strings.Replace(receipts, `"abi":"wasm-core-v1"`, `"abi":"c-ffi-v1"`, 1))
+	rejected(t, storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{Attestations: receiptPath}), "dependencies")
+	writeDependencySpec(t, dir, "receipts.json", receipts)
 
 	// Stale foreign spec fails closed at dependencies.
 	writeDependencySpec(t, dir, "native.wasm.v.md", foreignSpec+"\n")
@@ -118,11 +132,16 @@ func TestWasmFederationBoolAndPreconditionProofObligation(t *testing.T) {
 
 	dir := samplePackage(t, consumerSpec, consumerCode)
 	writeDependencySpec(t, dir, "guard.trn.v.md", foreignSpec)
+	const guardSrc = "(module guard (fn within_limit (params (val value i64)) (eff) (ret bool) (body (ret (le value 7)))))\n"
+	writeDependencySpec(t, dir, "guard.trn", guardSrc)
 	wasmBytes := wasmWithinLimitBool("within_limit")
 	writeDependencyBytes(t, dir, "guard.wasm", wasmBytes)
+	specHash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreignSpec)))
+	srcHash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(guardSrc)))
+	artHash := fmt.Sprintf("sha256:%x", sha256.Sum256(wasmBytes))
 	sidecar := fmt.Sprintf(
-		`{"schema_version":"verifiedmark-report/0.2","profile":"verifiedmark-wasm/0.2","passed":true,"stage":"ok","diagnostics":[],"digests":{"guard.trn.v.md":"sha256:%x"},"extensions":{"artifact_digests":{"guard.wasm":"sha256:%x"}}}`,
-		sha256.Sum256([]byte(foreignSpec)), sha256.Sum256(wasmBytes),
+		`{"schema_version":"verifiedmark-report/0.3","profile":"verifiedmark-wasm/0.3","passed":true,"stage":"ok","diagnostics":[],"digests":{"guard.trn.v.md":%q},"evidence":[{"spec":"guard.trn.v.md","spec_digest":%q,"core":"verifiedmark-core/0.3","profile":"verifiedmark-wasm/0.3","effective_policy":{"permissions":{"mode":"only","capabilities":["pure"]},"overflow":"checked"},"checked_inputs":{"guard.trn":%q},"artifact":{"path":"guard.wasm","digest":%q,"abi":"wasm-core-v1"},"eligible":true}]}`,
+		specHash, specHash, srcHash, artHash,
 	)
 	writeDependencySpec(t, dir, "guard.trn.v.md.verified.json", sidecar)
 
@@ -138,11 +157,11 @@ func TestWasmFederationBoolAndPreconditionProofObligation(t *testing.T) {
 		t.Fatalf("expected Wasm precondition obligation failure: %+v", d)
 	}
 
-	// Receipt missing extensions.artifact_digests fails closed at dependencies.
+	// Receipt missing evidence[].artifact fails closed at dependencies.
 	writeDependencySpec(t, dir, "sample.go.v.md", consumerSpec)
 	noArtifactDigest := fmt.Sprintf(
-		`{"schema_version":"verifiedmark-report/0.2","profile":"verifiedmark-wasm/0.2","passed":true,"stage":"ok","diagnostics":[],"digests":{"guard.trn.v.md":"sha256:%x"}}`,
-		sha256.Sum256([]byte(foreignSpec)),
+		`{"schema_version":"verifiedmark-report/0.3","profile":"verifiedmark-wasm/0.3","passed":true,"stage":"ok","diagnostics":[],"digests":{"guard.trn.v.md":%q},"evidence":[{"spec":"guard.trn.v.md","spec_digest":%q,"core":"verifiedmark-core/0.3","profile":"verifiedmark-wasm/0.3","effective_policy":{"permissions":{"mode":"only","capabilities":["pure"]},"overflow":"checked"},"checked_inputs":{"guard.trn":%q},"eligible":true}]}`,
+		specHash, specHash, srcHash,
 	)
 	writeDependencySpec(t, dir, "guard.trn.v.md.verified.json", noArtifactDigest)
 	d = rejected(t, storeypole.Verify(t.Context(), []string{filepath.Join(dir, "sample.go.v.md")}, storeypole.VerifyOptions{}), "dependencies")
