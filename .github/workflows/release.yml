@@ -44,13 +44,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
-          ref: d0d0dbad4383f195e6b1af2a528d5d14f0034af2 # Go draft vectors and shared execution corpus
+          ref: a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea # v0.2.4 (frozen verifiedmark-go/0.1 and shared execution corpus)
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
         run: |
           go build -o "$RUNNER_TEMP/storeypole" ./cmd/storeypole
           python3 .verifiedmark-reference/scripts/check-go-verdicts.py "$RUNNER_TEMP/storeypole"
           python3 .verifiedmark-reference/scripts/check-shared-execution.py go "$RUNNER_TEMP/storeypole" verify --json
+          python3 .verifiedmark-reference/scripts/check-shared-execution.py --wide go "$RUNNER_TEMP/storeypole" verify --json
       - run: go tool storeypole generate -check examples/refund/refund.go.v.md
       - run: go tool storeypole generate -check examples/outyet/observe.go.v.md
       - run: go tool storeypole generate -check internal/specfile/names.go.v.md
