@@ -1,6 +1,6 @@
 # Storeypole
 
-Storeypole (`v0.2.0`) is the Go verifier and native test generator for [VerifiedMark](https://verifiedmark.westness.cc/). It pairs `*.go.v.md` specifications with ordinary, zero-dependency Go source under `verifiedmark-core/0.2` and the frozen [`verifiedmark-go/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md) profile (VerifiedMark `v0.2.4`).
+Storeypole (`v0.3.0`) is the Go verifier and native test generator for [VerifiedMark](https://verifiedmark.westness.cc/). It pairs `*.go.v.md` specifications with ordinary, zero-dependency Go source under `verifiedmark-core/0.2` and the frozen [`verifiedmark-go/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md) profile (VerifiedMark `v0.2.4`).
 
 - **Project site:** [storeypole.westness.cc](https://storeypole.westness.cc/)
 - **Package docs:** [pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole](https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole)
@@ -10,10 +10,10 @@ Storeypole (`v0.2.0`) is the Go verifier and native test generator for [Verified
 
 ## Quick start
 
-Add Storeypole `v0.2.0` as a Go 1.26+ development tool so checked packages carry zero Storeypole runtime dependencies:
+Add Storeypole `v0.3.0` as a Go 1.26+ development tool so checked packages carry zero Storeypole runtime dependencies:
 
 ```sh
-go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0
+go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.3.0
 go generate ./...
 go test ./...
 go tool storeypole verify --json ./...
@@ -21,7 +21,7 @@ go tool storeypole verify --json ./...
 
 ## Wiki guides
 
-- [[Getting Started|Getting-Started]] — Install Storeypole `v0.2.0`, pair specs with Go packages, run `generate`, `parse`, and `verify`, and wire CI checks.
+- [[Getting Started|Getting-Started]] — Install Storeypole `v0.3.0`, pair specs with Go packages, run `generate`, `parse`, and `verify`, and wire CI checks.
 - [[Spec Format|Spec-Format]] — Complete `verifiedmark-go/0.1` reference: signatures, fixed-width types, `(T, error)` and typed nils, `mut` receivers, directory manifests, `Instructions` budgets, modeled Go capabilities, and executable checks.
 - [[Outyet Case Study|Outyet-Case-Study]] — Walkthrough of the spec-driven release monitor and deterministic Go integration tests.
 - [[Conformance|Conformance]] — VerifiedMark `v0.2.4` coverage, frozen `verifiedmark-go/0.1` verdicts (10/10), shared execution corpus, and remaining partial-conformance items.

@@ -1,6 +1,6 @@
 # Spec format (`verifiedmark-go/0.1`)
 
-Storeypole (`v0.2.0`) implements `verifiedmark-core/0.2` and the frozen upstream Go profile [`verifiedmark-go/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md) (VerifiedMark `v0.2.4`). See the repository's [Go bindings reference](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) and [`CONFORMANCE.md`](https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md) for verification details.
+Storeypole (`v0.3.0`) implements `verifiedmark-core/0.2` and the frozen upstream Go profile [`verifiedmark-go/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md) (VerifiedMark `v0.2.4`). See the repository's [Go bindings reference](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) and [`CONFORMANCE.md`](https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md) for verification details.
 
 ## 1. Files and signatures
 
@@ -89,12 +89,14 @@ Storeypole inspects every paired Go file and its reachable callees, rejecting `c
 | `fs` | `os.OpenRoot(".")` and `(*os.Root).ReadFile`, `WriteFile`, and `Close` against the virtual filesystem |
 | `db` | `os.OpenRoot("db")` with hex-encoded keys and `(*os.Root).ReadFile`, `WriteFile`, and `Close` against the virtual key-value store |
 | `http` | `net/http.Get`, `net/http.Head`, and `net/http.Post` with `strings.NewReader` bodies, `Response.StatusCode`, `Response.Body.Close()`, and `io.ReadAll(Response.Body)` against virtual HTTP fixtures |
+| `net` | `net.Dial("tcp", addr)`, `net.Conn.Write`, `io.WriteString(conn, s)`, `io.ReadAll(conn)`, and `net.Conn.Close` against deterministic `net tcp` virtual socket fixtures; unconfigured or ambient hosts fail closed |
+| `async` | Deterministic single-threaded `context` (`Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline`, `CancelFunc`, `ctx.Err()`) and `sync.WaitGroup` (`Add`, `Done`, `Wait`, `Go`), preserving exact replay determinism and proving cancellation and WaitGroup balance in Z3 |
 
-`async` and `net` are accepted as Core capability names in permission directives and monotonic narrowing checks; Go runtime bindings for `async` and `net` are deferred to `verifiedmark-go/0.2` (any Go source attempting concurrency or raw sockets fails closed at `capabilities`).
+All nine Core §4.2 capabilities (`alloc`, `clock`, `rng`, `io`, `fs`, `db`, `http`, `net`, `async`) have modeled Go bindings. Unmodeled concurrency (`go` statements, channels, closures with captures) and unmodeled network transports fail closed at `capabilities`.
 
 ## 5. Imports, interfaces, and executable checks
 
 - **Modular Go imports & topology:** `## Imports`, `## Topology`, `## Implements`, and `## Bindings` (including `module::Type`) enforce workspace confinement, acyclic graphs, monotonic permissions/budgets, behavioral subtyping, and modular contract verification at cross-package call sites.
-- **Foreign imports & digests:** Foreign imports (`.rs.v.md`, `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.ts.v.md`) require a passing `verifiedmark-report/0.2` attestation matching the foreign spec digest (`sha256:` or `blake3:`) via `-attestations <file>` or a sibling `<spec>.verified.json` sidecar. Passing Go reports populate `digests` (`sha256:<64 hex>`).
-- **Executable verification:** `verify` executes inline example tables, named `#### Case` blocks (including fenced multiline fixtures, spec-local `@file("...")`, `seed`, and `stdout`), closed-world `(State, error)` Mermaid `stateDiagram-v2` state machines, `#### Scenario`, `#### Fuzz`, `#### Simulate` (with deterministic replay), `## Tests`, and `## Expect Failure` (never satisfied by solver timeouts or inconclusive results).
+- **Foreign imports, digests, & executable Wasm ABI:** Foreign imports (`.rs.v.md`, `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.ts.v.md`) require a passing `verifiedmark-report/0.2` attestation matching the foreign spec digest (`sha256:` or `blake3:`) via `-attestations <file>` (single reports, workspace bundles, or receipt arrays) or a sibling `<spec>.verified.json` sidecar. `.wasm.v.md`/`.trn.v.md` imports also validate `extensions.artifact_digests` against the sibling `.wasm` binary and support modularly proving and executing import-free scalar WebAssembly 1.0 exports via `//storeypole:wasm`. Passing Go reports populate `digests` (`sha256:<64 hex>`).
+- **Executable verification:** `verify` executes inline example tables, named `#### Case` blocks (including fenced multiline fixtures, spec-local `@file("...")`, `seed`, and `stdout`), closed-world `(State, error)` Mermaid `stateDiagram-v2` state machines, `#### Scenario`, `#### Fuzz`, `#### Simulate` (with deterministic replay), `## Tests`, and `## Expect Failure` on both `## Behavior` negative specimens and `## Tests` suites (never satisfied by solver timeouts, inconclusive results, or runner budget exhaustion).
 - **Native test generation:** `generate` compiles ordinary tables and cases into `*_storeypole_test.go`; examples asserting `seed` or `stdout` run under `verify`.
