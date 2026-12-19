@@ -15,15 +15,56 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Detect code changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=false
+          count=0
+          while IFS= read -r file; do
+            [[ -z "$file" ]] && continue
+            count=$((count + 1))
+            case "$file" in
+              *.v.md)
+                code=true
+                ;;
+              docs/*|site/*|README.md|CHANGELOG.md|ROADMAP.md|CONFORMANCE.md|AGENTS.md|CONTRIBUTING.md|SECURITY.md|LICENSE)
+                ;;
+              *)
+                code=true
+                ;;
+            esac
+          done < <(git -c core.quotePath=false diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+          if [[ "$count" -eq 0 ]]; then
+            code=true
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Detected $count changed file(s); run full CI=$code"
+      - name: Skip heavy checks on docs/site-only pull requests
+        if: steps.changes.outputs.code != 'true'
+        run: echo "Docs/site-only pull request; skipping Go, Z3, and linter steps."
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.changes.outputs.code == 'true'
         with:
           go-version-file: go.mod
           cache: true
       - name: Install Z3
+        if: steps.changes.outputs.code == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y z3
       - name: Source size and format
+        if: steps.changes.outputs.code == 'true'
         run: |
           bash scripts/check-size.sh
           unformatted=$(gofmt -l .)
@@ -32,30 +73,45 @@ jobs:
             exit 1
           fi
       - name: Lint Go
+        if: steps.changes.outputs.code == 'true'
         uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
         with:
           version: v2.16.0
-      - run: go vet ./...
-      - run: go test -race ./...
+      - if: steps.changes.outputs.code == 'true'
+        run: go vet ./...
+      - if: steps.changes.outputs.code == 'true'
+        run: go test -race ./...
       - name: Check out the upstream Go profile fixtures
+        if: steps.changes.outputs.code == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
           ref: a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea # v0.2.4 (frozen verifiedmark-go/0.1 and shared execution corpus)
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
+        if: steps.changes.outputs.code == 'true'
         run: |
           go build -o "$RUNNER_TEMP/storeypole" ./cmd/storeypole
           python3 .verifiedmark-reference/scripts/check-go-verdicts.py "$RUNNER_TEMP/storeypole"
           python3 .verifiedmark-reference/scripts/check-shared-execution.py go "$RUNNER_TEMP/storeypole" verify --json
           python3 .verifiedmark-reference/scripts/check-shared-execution.py --wide go "$RUNNER_TEMP/storeypole" verify --json
-      - run: go tool storeypole generate -check examples/refund/refund.go.v.md
-      - run: go tool storeypole generate -check examples/outyet/observe.go.v.md
-      - run: go tool storeypole generate -check internal/specfile/names.go.v.md
-      - run: go tool storeypole generate -check internal/budget/instructions.go.v.md
-      - run: go tool storeypole generate -check examples/stockroom/inventory.go.v.md
-      - run: go tool storeypole generate -check examples/dispatch/workflow.go.v.md
-      - run: go tool storeypole generate -check examples/dispatch/plan.go.v.md
-      - run: go tool storeypole generate -check examples/dispatch/retry/delay.go.v.md
-      - run: go tool storeypole generate -check examples/checkpoint/snapshot.go.v.md
-      - run: go tool storeypole verify --json ./examples/... ./internal/...
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/refund/refund.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/outyet/observe.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check internal/specfile/names.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check internal/budget/instructions.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/stockroom/inventory.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/dispatch/workflow.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/dispatch/plan.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/dispatch/retry/delay.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole generate -check examples/checkpoint/snapshot.go.v.md
+      - if: steps.changes.outputs.code == 'true'
+        run: go tool storeypole verify --json ./examples/... ./internal/...
