@@ -91,8 +91,52 @@ h1 span { color: var(--clay); }
   min-width: 0;
   overflow-x: auto;
   white-space: nowrap;
+  padding-block: .12rem;
   font-size: clamp(.72rem, 1.05vw, .84rem);
   color: #f8eddf;
+}
+.install-box code,
+.code-card pre,
+.terminal pre {
+  scrollbar-width: thin;
+  scrollbar-color: #776052 transparent;
+}
+.install-box code::-webkit-scrollbar,
+.code-card pre::-webkit-scrollbar,
+.terminal pre::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.install-box code::-webkit-scrollbar-track,
+.code-card pre::-webkit-scrollbar-track,
+.terminal pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+.install-box code::-webkit-scrollbar-thumb,
+.code-card pre::-webkit-scrollbar-thumb,
+.terminal pre::-webkit-scrollbar-thumb {
+  background: #6c5749;
+  border-radius: 999px;
+}
+.install-box code::-webkit-scrollbar-thumb:hover,
+.code-card pre::-webkit-scrollbar-thumb:hover,
+.terminal pre::-webkit-scrollbar-thumb:hover {
+  background: var(--orange);
+}
+.spec-pre {
+  scrollbar-width: thin;
+  scrollbar-color: #c4ab8e transparent;
+}
+.spec-pre::-webkit-scrollbar {
+  height: 6px;
+  width: 6px;
+}
+.spec-pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+.spec-pre::-webkit-scrollbar-thumb {
+  background: #c4ab8e;
+  border-radius: 999px;
 }
 .copy-btn {
   display: inline-flex;
