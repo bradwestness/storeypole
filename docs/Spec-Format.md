@@ -1,24 +1,100 @@
-# Spec format
+# Spec format (`verifiedmark-go/0.1`)
 
-Pair `<name>.go.v.md` with `<name>.go` in the same Go package. Under `## Behavior` declare each exported function with its parameter types and return type. The Go type checker verifies the binding against the active build configuration.
+Storeypole (`v0.2.0`) implements `verifiedmark-core/0.2` and the frozen upstream Go profile [`verifiedmark-go/0.1`](https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md) (VerifiedMark `v0.2.4`). See the repository's [Go bindings reference](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) and [`CONFORMANCE.md`](https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md) for verification details.
+
+## 1. Files and signatures
+
+- **Behavior spec:** `<name>.go.v.md` paired with adjacent `<name>.go` in the same package.
+- **Directory manifest:** `_*.go.v.md` (optional, at most one per directory up to the enclosing `go.mod` or `go.work` root).
+- **Test spec:** `<name>_test.go.v.md` with `## Tests` paired with adjacent `<name>_test.go`.
+- **Interface spec:** `## Interface` declares a spec-only boundary and MUST NOT have a paired `.go` file.
+- **Generated tests:** `go generate` emits deterministic `<name>_storeypole_test.go` files.
+
+Every exported package-level function and exported method in a paired `<name>.go` file MUST have exactly one declaration under `## Behavior`, except a standard `Error() string` method on a custom error type (which is still checked for forbidden effects). Signatures MUST be fixed and non-generic:
+
+- Package functions: `` ### `Name(param: type) -> type` ``
+- Value-receiver methods: `` ### `Type::Method(self: Type, ...) -> type` ``
+- Mutable pointer-receiver methods: `` ### `Type::Method(self: mut Type, ...) -> type` ``
 
 ```markdown
-# release
-
-## Permissions
-- Only: `pure`
+# dispatch/workflow
 
 ## Behavior
 
-### `Observe(published: bool, status: i32) -> bool`
+### `Step(state: State, event: Event) -> (State, error)`
 
-- Returns `result == (published or status == 200)`
+- Returns `(err != nil) implies result == state`
+- When `event is Start and (state is Queued or state is Waiting)`, returns `err == nil and result is Running`
 
-| published | status | returns |
-| --- | --- | --- |
-| false | 404 | false |
-| false | 200 | true |
-| true | 404 | true |
+| state | event | returns | error |
+| --- | --- | --- | --- |
+| Queued | Start | Running | nil |
+| Queued | Deliver | Queued | non_nil |
 ```
 
-`generate` turns the examples into Go tests. `verify` checks paired Go files and their reachable calls and sends supported proof obligations to Z3. The [draft Go profile](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) defines the accepted types, permissions, and expressions.
+## 2. Go value bindings
+
+Type binding uses **Go type identity**:
+
+| Spec type | Go representation |
+| --- | --- |
+| `bool` | `bool` |
+| `i32` | `int32` |
+| `i64`, `int` | `int64` on every build target |
+| `f64` | `float64` (IEEE-754 binary64) |
+| `string` | Go `string` (byte-indexed length and comparison) |
+| `bytes` | `[]byte` (byte-indexed length and comparison) |
+| `unit` | No return values |
+| `error` | Predeclared Go `error` interface (nilness semantics) |
+| Named enum | Defined signed integer type with distinct named constants |
+| Named record | Defined struct with scalar, `[]byte`, named enum, or nested record fields |
+
+Native Go `int` fails to bind to spec `int` even on 64-bit targets. String and byte lengths count bytes, including individual UTF-8 bytes.
+
+### Errors and typed nils
+
+- `(T, error)` binds a value and trailing `error`. Postconditions refer to `result` and `err`; tables and cases supply both `returns` and `error` (`nil` or `non_nil`). A standalone `error` return is named `result` and uses `returns`.
+- Boxing any concrete value implementing `error` into the `error` interface preserves its dynamic type and yields `non_nil`, including constant typed-nil pointers (`(*E)(nil)`), non-constant typed-nil pointer variables, and custom pointer or value error structs (`&E{}`, `E{}`).
+- Only an untyped `nil` interface value satisfies `err == nil`.
+- For a record returned as `(T, error)`, structural invariants apply on the `err == nil` path.
+
+### Mutable records and invariants
+
+- `mut T` binds a non-nil `*T` parameter or mutable pointer receiver (`Type::Method(self: mut Type, ...)`).
+- Declared `## Invariants` apply on entry, exit, and after mutation under the effective `Overflow` mode. Enum fields enforce declared enum domain membership on entry, exit, and mutation.
+- Postconditions read post-call fields through the parameter name and entry values via `old(...)` (e.g., `old(bin.OnHand)`).
+- The verifier tracks aliasing across mutable record parameters of the same type and reports aliases in counterexample witnesses when relevant.
+
+## 3. Policies, manifests, and limits
+
+Directory manifests (`_*.go.v.md`) propagate `## Permissions`, `## Limits`, and `## Bindings` monotonically to descendants:
+
+- **Permissions:** Descendants may only narrow ancestor permissions.
+- **Overflow:** Defaults to `checked` when not inherited or declared. Explicit inherited modes cannot be changed.
+  - `checked` proves fixed-width signed arithmetic stays within bounds (and guards `MinInt / -1`).
+  - `bv` uses fixed-width two's-complement wrapping semantics.
+  - `unbounded` evaluates integer contracts over mathematical integers while concrete execution uses native Go values.
+- **`Instructions` budget extension:** `## Limits` accepts `- Instructions: <N>` (positive integer) to cap the conservative symbolic SSA instruction count checked at the `budget` stage. Descendants, implementations, and imports MUST monotonically narrow (`<=`) declared budgets.
+
+## 4. Modeled Go capability bindings
+
+Storeypole inspects every paired Go file and its reachable callees, rejecting `cgo`, `//go:linkname`, `//go:cgo_*`, `//go:wasmimport`, package `init()` functions, package variable initializers, mutable globals, and any unmodeled call or effect.
+
+| Capability | Modeled Go operations (`verifiedmark-go/0.1`) |
+| --- | --- |
+| `alloc` | `errors.New` with literal text, heap allocation or boxing of non-zero-sized custom error structs, `string`/`[]byte` conversions, `strings.NewReader`, `io.ReadAll`, `encoding/hex.EncodeToString`, and allocating `fs`/`db` calls |
+| `clock` | `time.Now().Unix()` against the virtual clock |
+| `rng` | `math/rand/v2.Int64` and `math/rand/v2.Int64N` against the seeded generator |
+| `io` | `os.Stdout.WriteString` against captured virtual stdout |
+| `fs` | `os.OpenRoot(".")` and `(*os.Root).ReadFile`, `WriteFile`, and `Close` against the virtual filesystem |
+| `db` | `os.OpenRoot("db")` with hex-encoded keys and `(*os.Root).ReadFile`, `WriteFile`, and `Close` against the virtual key-value store |
+| `http` | `net/http.Get`, `net/http.Head`, and `net/http.Post` with `strings.NewReader` bodies, `Response.StatusCode`, `Response.Body.Close()`, and `io.ReadAll(Response.Body)` against virtual HTTP fixtures |
+
+`async` and `net` are accepted as Core capability names in permission directives and monotonic narrowing checks; Go runtime bindings for `async` and `net` are deferred to `verifiedmark-go/0.2` (any Go source attempting concurrency or raw sockets fails closed at `capabilities`).
+
+## 5. Imports, interfaces, and executable checks
+
+- **Modular Go imports & topology:** `## Imports`, `## Topology`, `## Implements`, and `## Bindings` (including `module::Type`) enforce workspace confinement, acyclic graphs, monotonic permissions/budgets, behavioral subtyping, and modular contract verification at cross-package call sites.
+- **Foreign imports & digests:** Foreign imports (`.rs.v.md`, `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.ts.v.md`) require a passing `verifiedmark-report/0.2` attestation matching the foreign spec digest (`sha256:` or `blake3:`) via `-attestations <file>` or a sibling `<spec>.verified.json` sidecar. Passing Go reports populate `digests` (`sha256:<64 hex>`).
+- **Executable verification:** `verify` executes inline example tables, named `#### Case` blocks (including fenced multiline fixtures, spec-local `@file("...")`, `seed`, and `stdout`), closed-world `(State, error)` Mermaid `stateDiagram-v2` state machines, `#### Scenario`, `#### Fuzz`, `#### Simulate` (with deterministic replay), `## Tests`, and `## Expect Failure` (never satisfied by solver timeouts or inconclusive results).
+- **Native test generation:** `generate` compiles ordinary tables and cases into `*_storeypole_test.go`; examples asserting `seed` or `stdout` run under `verify`.

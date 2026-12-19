@@ -3,86 +3,539 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Storeypole turns Markdown examples into Go tests and verifies supported contracts with Go SSA and Z3.">
+  <meta name="color-scheme" content="light">
+  <title>Storeypole — Spec-Driven Formal Verification for Go</title>
+  <meta name="description" content="VerifiedMark (*.go.v.md, verifiedmark-go/0.1) specifications for Go. Storeypole generates native *_storeypole_test.go suites and verifies contracts, capability confinement, instruction budgets, and state machines with Go SSA and Z3.">
+  <meta name="author" content="Brad Westness">
   <meta name="theme-color" content="#2c241e">
   <link rel="canonical" href="https://storeypole.westness.cc/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Storeypole">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Storeypole — Spec-Driven Formal Verification for Go">
+  <meta property="og:description" content="Pair VerifiedMark (*.go.v.md, verifiedmark-go/0.1) specs with zero-dependency Go source. Generate native tests and prove contracts with Go SSA and Z3.">
+  <meta property="og:url" content="https://storeypole.westness.cc/">
+  <meta property="og:image" content="https://storeypole.westness.cc/assets/logo.png">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Storeypole — Spec-Driven Formal Verification for Go">
+  <meta name="twitter:description" content="Pair VerifiedMark (*.go.v.md, verifiedmark-go/0.1) specs with zero-dependency Go source. Generate native tests and prove contracts with Go SSA and Z3.">
+  <meta name="twitter:image" content="https://storeypole.westness.cc/assets/logo.png">
+
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="assets/logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="style.css">
-  <title>Storeypole | Executable specs for Go</title>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "Storeypole",
+    "url": "https://storeypole.westness.cc/",
+    "image": "https://storeypole.westness.cc/assets/logo.png",
+    "codeRepository": "https://github.com/bradwestness/storeypole",
+    "programmingLanguage": "Go",
+    "runtimePlatform": "Go 1.26+",
+    "license": "https://opensource.org/licenses/MIT",
+    "description": "VerifiedMark (*.go.v.md, verifiedmark-go/0.1) specification verifier and native Go test generator using Go type checking, SSA, and Z3.",
+    "author": {
+      "@type": "Person",
+      "name": "Brad Westness",
+      "url": "https://brad.westness.cc/about/"
+    }
+  }
+  </script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
+
   <header class="header">
     <nav class="nav container" aria-label="Main navigation">
       <a class="brand" href="./">
         <img class="brand-icon" src="assets/favicon.svg" width="32" height="32" alt="">
-        Storeypole
+        <span>Storeypole</span>
+        <span class="brand-tag">GO-0.1</span>
       </a>
       <div class="nav-links">
+        <a href="#profile">Profile</a>
+        <a href="#compare">Examples</a>
         <a href="#quick-start">Quick start</a>
-        <a href="#outyet">Case study</a>
-        <a href="https://github.com/bradwestness/storeypole" class="source-link">GitHub <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7h10v10M7 17 17 7"/></svg></a>
+        <a href="https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole">pkg.go.dev</a>
+        <a href="https://github.com/bradwestness/storeypole/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/storeypole/releases">Releases</a>
+        <a href="https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md">Conformance</a>
+        <a href="https://github.com/bradwestness/storeypole" class="source-link">
+          <span>GitHub</span>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+        </a>
       </div>
     </nav>
   </header>
 
   <main id="main">
-    <section class="hero container" aria-labelledby="hero-title">
-      <div class="hero-copy">
-        <p class="eyebrow"><span></span> VerifiedMark tooling for Go</p>
-        <h1 id="hero-title">Executable<br>specs for Go<span>.</span></h1>
-        <p class="lead">Write examples and contracts in Markdown. Storeypole generates standard Go tests and checks supported contracts against the implementation with Z3.</p>
-        <div class="hero-actions">
-          <a class="button primary" href="#quick-start">Get started <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14m-7-7 7 7-7 7"/></svg></a>
-          <a class="button secondary" href="https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md">Conformance status</a>
+    <!-- Hero -->
+    <section class="hero-band" aria-labelledby="hero-title">
+      <div class="container">
+        <div class="hero">
+          <div class="hero-copy">
+            <p class="eyebrow"><span></span> VerifiedMark Go Profile &middot; verifiedmark-go/0.1 &middot; v0.2.0</p>
+            <h1 id="hero-title">Executable<br>specs for Go<span>.</span></h1>
+            <p class="lead">
+              Pair concise <a href="https://verifiedmark.westness.cc/">VerifiedMark</a> (<code>*.go.v.md</code>) specs with ordinary, zero-dependency Go source.
+              Storeypole generates deterministic <code>*_storeypole_test.go</code> suites and proves contracts, capability confinement, and state machines with Go SSA and <strong>Z3</strong>.
+            </p>
+
+            <div class="install-box">
+              <span class="install-prompt" aria-hidden="true">$</span>
+              <code id="install-cmd">go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0</code>
+              <button id="copy-install" class="copy-btn" type="button" aria-label="Copy install command" title="Copy install command">
+                <svg class="icon icon-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                <svg class="icon icon-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>
+              </button>
+            </div>
+
+            <div class="hero-actions">
+              <a class="button primary" href="#quick-start">
+                <span>Get started</span>
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </a>
+              <a class="button secondary" href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md">Go 0.1 Profile</a>
+              <a class="button secondary" href="https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole">pkg.go.dev</a>
+              <a class="button secondary" href="https://github.com/bradwestness/storeypole/releases">Releases</a>
+            </div>
+          </div>
+
+          <figure class="hero-photo">
+            <div class="photo-frame">
+              <img src="assets/masonry.webp" alt="A marked wooden storey pole and taut mason’s line aligned with an unfinished brick wall" width="1200" height="800" fetchpriority="high">
+            </div>
+            <figcaption>A storey pole gives every course of brick a shared reference.</figcaption>
+          </figure>
+        </div>
+
+        <div class="spec-strip" aria-label="Storeypole technical specifications">
+          <div class="spec-cell">
+            <span class="spec-label">Toolchain</span>
+            <span class="spec-value">Go 1.26+ &middot; go tool</span>
+          </div>
+          <div class="spec-cell">
+            <span class="spec-label">Profile</span>
+            <span class="spec-value">verifiedmark-go/0.1 (Frozen)</span>
+          </div>
+          <div class="spec-cell">
+            <span class="spec-label">Package Runtime Deps</span>
+            <span class="spec-value">Zero (Dev Tool Only)</span>
+          </div>
+          <div class="spec-cell">
+            <span class="spec-label">Conformance</span>
+            <span class="spec-value">10/10 Go Verdicts &middot; VM v0.2.4</span>
+          </div>
         </div>
       </div>
-      <figure class="hero-photo">
-        <div class="photo-frame">
-          <img src="assets/masonry.webp" alt="A marked wooden storey pole and taut mason’s line aligned with an unfinished brick wall" width="1200" height="800" fetchpriority="high">
-        </div>
-        <figcaption>A storey pole gives every course of brick a shared reference.</figcaption>
-      </figure>
     </section>
 
+    <!-- verifiedmark-go/0.1 Profile Highlights -->
+    <section class="workbench" id="profile" aria-labelledby="profile-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span></span> Frozen Profile &middot; VerifiedMark v0.2.4</p>
+          <h2 id="profile-title"><code>verifiedmark-go/0.1</code> Profile Highlights</h2>
+          <p class="section-lead">
+            Storeypole implements the frozen
+            <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md"><code>verifiedmark-go/0.1</code></a>
+            profile on <code>verifiedmark-core/0.2</code>. Checked Go packages build and ship with zero Storeypole imports while
+            every paired file and reachable callee is statically verified.
+          </p>
+        </div>
+
+        <div class="highlight-grid">
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
+              <h3>Fixed-Width <code>int32</code> / <code>int64</code> Identity</h3>
+            </div>
+            <p>
+              Binding uses Go type identity: spec <code>i32</code> binds <code>int32</code> and <code>i64</code>/<code>int</code>
+              bind <code>int64</code> on every target (rejecting platform-sized Go <code>int</code>). Defaults to
+              <code>Overflow: checked</code>, with <code>bv</code> two&rsquo;s-complement, <code>unbounded</code>, byte-accurate
+              <code>string</code>/<code>[]byte</code>, and IEEE-754 <code>float64</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+              <h3><code>(T, error)</code> &amp; Typed-Nil Preservation</h3>
+            </div>
+            <p>
+              Models Go&rsquo;s trailing <code>(T, error)</code> interface nilness accurately: boxing any concrete
+              <code>error</code>&mdash;including constant or non-constant typed-nil pointers (<code>(*E)(nil)</code>) and custom
+              pointer/value structs&mdash;yields <code>err != nil</code>. Only untyped <code>nil</code> produces <code>err == nil</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              <h3>Mutable Pointer Receivers &amp; Aliasing</h3>
+            </div>
+            <p>
+              Binds <code>mut T</code> to non-nil <code>*T</code> arguments and <code>Type::Method(self: mut Type, ...)</code>
+              receivers. Enforces <code>## Invariants</code> and enum domains on entry, exit, and mutation with <code>old(...)</code>
+              postconditions and alias checking across mutable parameters.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+              <h3><code>Instructions</code> Budgets &amp; Manifests</h3>
+            </div>
+            <p>
+              Declare <code>- Instructions: &lt;N&gt;</code> in <code>## Limits</code> to cap conservative symbolic SSA
+              instruction counts at the <code>budget</code> stage. Directory manifests (<code>_*.go.v.md</code>) propagate
+              permissions, limits, and bindings monotonically (<code>&lt;=</code>) across packages and imports.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <h3>Modeled Go Capability Bindings</h3>
+            </div>
+            <p>
+              Forbids <code>cgo</code>, <code>//go:linkname</code>, <code>init()</code>, and mutable globals. Confines and
+              simulates <code>alloc</code>, <code>clock</code>, <code>rng</code>, <code>io</code>, <code>fs</code>,
+              <code>db</code>, and <code>http</code> against a deterministic virtual host (<code>async</code> and
+              <code>net</code> deferred to <code>0.2</code>).
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
+              <h3>Generated <code>*_storeypole_test.go</code> &amp; FSMs</h3>
+            </div>
+            <p>
+              <code>go generate</code> compiles tables and cases into deterministic native Go tests (<code>*_storeypole_test.go</code>).
+              <code>verify</code> runs Z3 proofs, closed-world <code>(State, error)</code> Mermaid FSM checks, fuzzing, multi-seed
+              replay, and <code>verifiedmark-report/0.2</code> JSON with <code>sha256:</code> digests.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Side-by-Side Comparison: *.go.v.md vs *.go + *_storeypole_test.go -->
+    <section class="compare-band" id="compare" aria-labelledby="compare-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span></span> Specification to Implementation</p>
+          <h2 id="compare-title" class="heading-inline">
+            <span>Human Spec</span>
+            <svg class="icon heading-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            <span>Paired Go &amp; Generated Tests</span>
+          </h2>
+          <p class="section-lead">
+            Review the <code>*.go.v.md</code> specification in pull requests. Implementations stay in ordinary,
+            zero-dependency <code>*.go</code> files, and <code>go generate</code> emits deterministic
+            <code>*_storeypole_test.go</code> suites for standard <code>go test</code>.
+          </p>
+
+          <div class="tab-bar" role="tablist" aria-label="Paired Go specification examples">
+            <button class="tab-btn is-active" type="button" role="tab" id="tab-dispatch" aria-selected="true" aria-controls="panel-dispatch" data-tab="dispatch">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg>
+              <span>(State, error) FSM &middot; dispatch</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" id="tab-stockroom" aria-selected="false" aria-controls="panel-stockroom" data-tab="stockroom">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span>mut Receiver &amp; Invariants &middot; stockroom</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel 1: Dispatch (State, error) + Mermaid FSM -->
+        <div class="compare-grid" id="panel-dispatch" role="tabpanel" aria-labelledby="tab-dispatch" data-panel="dispatch">
+          <div class="clipboard compare-spec">
+            <div class="clip" aria-hidden="true"></div>
+            <div class="paper">
+              <div class="paper-head">
+                <p class="filename">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                  <span>examples/dispatch/workflow.go.v.md</span>
+                </p>
+                <span class="badge badge-review">Human Reviewed</span>
+              </div>
+              <pre class="spec-pre"><code><span class="sp-h"># dispatch/workflow</span>
+
+<span class="sp-h">## Behavior</span>
+
+<span class="sp-fn">### `Step(state: State, event: Event) -&gt; (State, error)`</span>
+
+- Returns <span class="sp-code">`(err != nil) implies result == state`</span>
+- When <span class="sp-code">`event is Start and (state is Queued or state is Waiting)`</span>,
+  returns <span class="sp-code">`err == nil and result is Running`</span>
+- When <span class="sp-code">`event is Retry and state is Running`</span>,
+  returns <span class="sp-code">`err == nil and result is Waiting`</span>
+- When <span class="sp-code">`event is Deliver and state is Running`</span>,
+  returns <span class="sp-code">`err == nil and result is Delivered`</span>
+
+| state | event | returns | error |
+| --- | --- | --- | --- |
+| Queued | Start | Running | nil |
+| Running | Retry | Waiting | nil |
+| Queued | Deliver | Queued | non_nil |
+| Delivered | Retry | Delivered | non_nil |
+
+<span class="sp-fn">#### State Machine</span>
+- Terminal check: <span class="sp-code">`Terminal`</span></code></pre>
+            </div>
+          </div>
+
+          <div class="code-stack">
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span>workflow.go</span>
+                </span>
+                <span class="badge badge-proved">Zero-Dep Go &middot; Z3 Proved</span>
+              </div>
+              <pre><code><span class="tok-cm">//go:generate go tool storeypole generate workflow.go.v.md</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">import</span> <span class="tok-str">"errors"</span>
+
+<span class="tok-kw">func</span> <span class="tok-fn">Step</span>(state <span class="tok-ty">State</span>, event <span class="tok-ty">Event</span>) (<span class="tok-ty">State</span>, <span class="tok-ty">error</span>) {
+	<span class="tok-kw">switch</span> event {
+	<span class="tok-kw">case</span> Start:
+		<span class="tok-kw">if</span> state == Queued || state == Waiting {
+			<span class="tok-kw">return</span> Running, <span class="tok-kw">nil</span>
+		}
+	<span class="tok-kw">case</span> Retry:
+		<span class="tok-kw">if</span> state == Running { <span class="tok-kw">return</span> Waiting, <span class="tok-kw">nil</span> }
+	<span class="tok-kw">case</span> Deliver:
+		<span class="tok-kw">if</span> state == Running { <span class="tok-kw">return</span> Delivered, <span class="tok-kw">nil</span> }
+	}
+	<span class="tok-kw">return</span> state, errors.<span class="tok-fn">New</span>(<span class="tok-str">"invalid dispatch transition"</span>)
+}</code></pre>
+            </div>
+
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                  <span>workflow_storeypole_test.go</span>
+                </span>
+                <span class="badge badge-gen">Generated &middot; go test</span>
+              </div>
+              <pre><code><span class="tok-cm">// Code generated by storeypole. DO NOT EDIT.</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">import</span> <span class="tok-str">"testing"</span>
+
+<span class="tok-kw">func</span> <span class="tok-fn">TestStoreypoleStep</span>(t *testing.<span class="tok-ty">T</span>) {
+	<span class="tok-kw">var</span> call <span class="tok-kw">func</span>(<span class="tok-ty">State</span>, <span class="tok-ty">Event</span>) (<span class="tok-ty">State</span>, <span class="tok-ty">error</span>) = Step
+	t.<span class="tok-fn">Run</span>(<span class="tok-str">"line_17"</span>, <span class="tok-kw">func</span>(t *testing.<span class="tok-ty">T</span>) {
+		<span class="tok-kw">if</span> got, err := <span class="tok-fn">call</span>(Queued, Start); got != Running || err != <span class="tok-kw">nil</span> {
+			t.<span class="tok-fn">Errorf</span>(<span class="tok-str">"Step(Queued, Start) = (%v, %v), want (Running, nil)"</span>, got, err)
+		}
+	})
+	t.<span class="tok-fn">Run</span>(<span class="tok-str">"line_22"</span>, <span class="tok-kw">func</span>(t *testing.<span class="tok-ty">T</span>) {
+		<span class="tok-kw">if</span> got, err := <span class="tok-fn">call</span>(Queued, Deliver); got != Queued || err == <span class="tok-kw">nil</span> {
+			t.<span class="tok-fn">Errorf</span>(<span class="tok-str">"Step(Queued, Deliver) = (%v, %v), want (Queued, non_nil)"</span>, got, err)
+		}
+	})
+}</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Stockroom mut Receiver & Invariants -->
+        <div class="compare-grid" id="panel-stockroom" role="tabpanel" aria-labelledby="tab-stockroom" data-panel="stockroom" hidden>
+          <div class="clipboard compare-spec">
+            <div class="clip" aria-hidden="true"></div>
+            <div class="paper">
+              <div class="paper-head">
+                <p class="filename">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                  <span>examples/stockroom/inventory.go.v.md</span>
+                </p>
+                <span class="badge badge-review">Human Reviewed</span>
+              </div>
+              <pre class="spec-pre"><code><span class="sp-h"># stockroom/inventory</span>
+
+<span class="sp-h">## Permissions</span>
+- Only: <span class="sp-code">`pure`</span>
+
+<span class="sp-h">## Invariants</span>
+- <span class="sp-code">`Inventory`</span>: <span class="sp-code">`0 &lt;= Reserved &lt;= OnHand &lt;= Capacity`</span>
+
+<span class="sp-h">## Behavior</span>
+
+<span class="sp-fn">### `Inventory::Receive(bin: mut Inventory, quantity: i64) -&gt; bool`</span>
+
+- Returns <span class="sp-code">`result == (0 &lt; quantity &lt;= old(bin.Capacity) - old(bin.OnHand))`</span>
+- Returns <span class="sp-code">`bin.Capacity == old(bin.Capacity) and bin.Reserved == old(bin.Reserved)`</span>
+- Returns <span class="sp-code">`bin.OnHand == (if result then old(bin.OnHand) + quantity else old(bin.OnHand))`</span>
+
+| bin | quantity | returns |
+| --- | --- | --- |
+| Inventory { Capacity: 10, OnHand: 7, Reserved: 2 } | 3 | true |
+| Inventory { Capacity: 10, OnHand: 7, Reserved: 2 } | 4 | false |</code></pre>
+            </div>
+          </div>
+
+          <div class="code-stack">
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span>inventory.go</span>
+                </span>
+                <span class="badge badge-proved">Zero-Dep Go &middot; Invariant Proved</span>
+              </div>
+              <pre><code><span class="tok-cm">//go:generate go tool storeypole generate inventory.go.v.md</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">type</span> <span class="tok-ty">Inventory</span> <span class="tok-kw">struct</span> {
+	Capacity <span class="tok-ty">int64</span> <span class="tok-str">`json:"capacity"`</span>
+	OnHand   <span class="tok-ty">int64</span> <span class="tok-str">`json:"on_hand"`</span>
+	Reserved <span class="tok-ty">int64</span> <span class="tok-str">`json:"reserved"`</span>
+}
+
+<span class="tok-kw">func</span> (bin *<span class="tok-ty">Inventory</span>) <span class="tok-fn">Receive</span>(quantity <span class="tok-ty">int64</span>) <span class="tok-ty">bool</span> {
+	<span class="tok-kw">if</span> quantity &lt;= 0 || quantity &gt; bin.Capacity-bin.OnHand {
+		<span class="tok-kw">return</span> <span class="tok-kw">false</span>
+	}
+	bin.OnHand += quantity
+	<span class="tok-kw">return</span> <span class="tok-kw">true</span>
+}</code></pre>
+            </div>
+
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                  <span>inventory_storeypole_test.go</span>
+                </span>
+                <span class="badge badge-gen">Generated &middot; go test</span>
+              </div>
+              <pre><code><span class="tok-cm">// Code generated by storeypole. DO NOT EDIT.</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">import</span> <span class="tok-str">"testing"</span>
+
+<span class="tok-kw">func</span> <span class="tok-fn">TestStoreypoleInventory_Receive</span>(t *testing.<span class="tok-ty">T</span>) {
+	<span class="tok-kw">var</span> call <span class="tok-kw">func</span>(*<span class="tok-ty">Inventory</span>, <span class="tok-ty">int64</span>) <span class="tok-ty">bool</span> = (*<span class="tok-ty">Inventory</span>).Receive
+	t.<span class="tok-fn">Run</span>(<span class="tok-str">"line_23"</span>, <span class="tok-kw">func</span>(t *testing.<span class="tok-ty">T</span>) {
+		<span class="tok-kw">if</span> got := <span class="tok-fn">call</span>(&amp;<span class="tok-ty">Inventory</span>{Capacity: 10, OnHand: 7, Reserved: 2}, 3); got != <span class="tok-kw">true</span> {
+			t.<span class="tok-fn">Errorf</span>(<span class="tok-str">"Inventory::Receive(..., 3) = %v, want true"</span>, got)
+		}
+	})
+}</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <ul class="example-links">
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/refund"><strong>Refund</strong></a> verifies checked <code>int64</code> balances with fuzz endpoints and multi-seed simulation replay.</li>
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/stockroom"><strong>Stockroom</strong></a> proves mutable <code>*Inventory</code> pointer receiver invariants and exact <code>old(...)</code> transitions.</li>
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/dispatch"><strong>Dispatch</strong></a> checks a <code>(State, error)</code> Mermaid FSM across <code>_dispatch.go.v.md</code> instruction limits and Go imports.</li>
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/checkpoint"><strong>Checkpoint</strong></a> proves <code>[]byte</code> equality and exercises virtual <code>fs</code> capability scenarios.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Quick Start -->
     <section class="workbench" id="quick-start" aria-labelledby="start-title">
       <div class="container bench-grid">
         <div class="bench-copy">
+          <p class="eyebrow"><span></span> Go 1.26+ Tool Workflow</p>
           <h2 id="start-title">Start with the spec</h2>
-          <p>Pair <code>rules.go.v.md</code> with <code>rules.go</code>. Review the examples and contracts in Markdown, then regenerate and run the checks with the usual Go tools.</p>
+          <p>
+            Add Storeypole as a Go module tool, pair <code>rules.go.v.md</code> with <code>rules.go</code>, and keep
+            contracts, generated native tests, and Z3 verification inside standard <code>go</code> workflows.
+          </p>
           <dl class="checks">
-            <div><dt>Generate</dt><dd>Compile example tables and inline cases into native tests.</dd></div>
-            <div><dt>Verify</dt><dd>Check package signatures, supported effects, and scalar contracts.</dd></div>
+            <div><dt>Generate</dt><dd>Compile tables and cases into checked-in <code>*_storeypole_test.go</code> files via <code>go generate</code>.</dd></div>
+            <div><dt>Verify</dt><dd>Check type bindings, capabilities, instruction budgets, Z3 proofs, FSMs, fuzzing, and simulations.</dd></div>
+            <div><dt>Report</dt><dd>Emit <code>verifiedmark-report/0.2</code> JSON with <code>sha256:</code> digests and concrete counterexample witnesses.</dd></div>
           </dl>
-          <a class="text-link" href="https://github.com/bradwestness/storeypole/blob/main/profiles/go.md">Read the draft Go profile <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7h10v10M7 17 17 7"/></svg></a>
+          <div class="link-row">
+            <a class="text-link" href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md">
+              <span>Frozen verifiedmark-go/0.1</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+            </a>
+            <a class="text-link" href="https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole">
+              <span>pkg.go.dev</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+            </a>
+            <a class="text-link" href="https://github.com/bradwestness/storeypole/releases">
+              <span>GitHub Releases</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+            </a>
+            <a class="text-link" href="https://github.com/bradwestness/storeypole/wiki/Getting-Started">
+              <span>Getting Started Wiki</span>
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+            </a>
+          </div>
         </div>
+
         <div class="terminal" aria-label="Quick start commands">
-          <div class="terminal-bar"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m4 17 6-5-6-5m8 12h8"/></svg> From a checkout</div>
-          <pre><code><span>git clone</span> https://github.com/bradwestness/storeypole.git
-<span>cd</span> storeypole
+          <div class="terminal-bar">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+            <span>Go 1.26+ module tool (v0.2.0)</span>
+          </div>
+          <pre><code><span class="tok-cm"># Add Storeypole as a development tool in go.mod</span>
+<span>go get -tool</span> github.com/bradwestness/storeypole/cmd/storeypole@v0.2.0
+
+<span class="tok-cm"># Regenerate native *_storeypole_test.go suites and run go test</span>
 <span>go generate</span> ./...
 <span>go test</span> ./...
-<span>go tool storeypole</span> verify --json ./examples/...</code></pre>
-          <p>Requires Go 1.26 or later. Verification also needs Z3.</p>
+
+<span class="tok-cm"># Run SSA + Z3 verification and emit verifiedmark-report/0.2 JSON</span>
+<span>go tool storeypole</span> verify --json ./...
+
+<span class="tok-cm"># Fail CI if generated tests are missing or stale</span>
+<span>go tool storeypole</span> generate -check path/to/rules.go.v.md</code></pre>
+          <p>Requires Go 1.26 or later. Verification requires Z3 on <code>PATH</code> (or pass <code>-z3 /path/to/z3</code>).</p>
         </div>
       </div>
     </section>
 
+    <!-- Outyet Case Study -->
     <section class="case container" id="outyet" aria-labelledby="case-title">
       <div class="case-copy">
         <p class="eyebrow"><span></span> Case study</p>
         <h2 id="case-title">Is it Outyet?</h2>
-        <p>Go’s Outyet example polls a release URL and serves the result. A short Markdown spec defines when a pending release becomes published. Native integration tests drive retries and cancellation with a fake upstream.</p>
-        <a class="text-link" href="https://github.com/bradwestness/storeypole/tree/main/examples/outyet">Explore Outyet <svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 7h10v10M7 17 17 7"/></svg></a>
+        <p>
+          Go&rsquo;s Outyet example polls a release URL and serves the result over <code>net/http</code>.
+          A short Markdown spec proves when a pending release becomes published and stays published, while
+          deterministic Go integration tests drive retries and cancellation against a fake upstream.
+        </p>
+        <div class="link-row">
+          <a class="text-link" href="https://github.com/bradwestness/storeypole/tree/main/examples/outyet">
+            <span>Explore Outyet</span>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+          </a>
+          <a class="text-link" href="https://github.com/bradwestness/storeypole/wiki/Outyet-Case-Study">
+            <span>Read Case Study</span>
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+          </a>
+        </div>
       </div>
+
       <div class="clipboard">
         <div class="clip" aria-hidden="true"></div>
         <div class="paper">
-          <p class="filename"><svg class="icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 22h12a2 2 0 0 0 2-2V8l-6-6H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2z"/><path d="M14 2v6h6M8 13h8m-8 4h8"/></svg> observe.go.v.md</p>
+          <p class="filename">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+            <span>observe.go.v.md</span>
+          </p>
           <p class="signature"><code>Observe(published: bool, status: i32) -&gt; bool</code></p>
           <p class="contract"><code>Returns result == (published or status == 200)</code></p>
           <table>
@@ -96,20 +549,103 @@
         </div>
       </div>
     </section>
+
+    <!-- VerifiedMark Ecosystem Strip -->
+    <section class="ecosystem" aria-labelledby="eco-title">
+      <div class="container">
+        <div class="eco-head">
+          <p class="eyebrow"><span></span> Open Specification Standard</p>
+          <h2 id="eco-title">The VerifiedMark Ecosystem</h2>
+          <p class="eco-lead">
+            Storeypole is one of six canonical language verifiers sharing the open
+            <a href="https://verifiedmark.westness.cc/"><strong>VerifiedMark</strong></a>
+            Core standard (<code>verifiedmark-core/0.2</code>) and <code>verifiedmark-report/0.2</code> attestation format.
+          </p>
+        </div>
+
+        <div class="eco-grid">
+          <a class="eco-card eco-core" href="https://verifiedmark.westness.cc/">
+            <span class="eco-name">VerifiedMark</span>
+            <span class="eco-meta">Core Spec &middot; v0.2.4</span>
+          </a>
+          <a class="eco-card" href="https://terrane.westness.cc/">
+            <span class="eco-name">Terrane</span>
+            <span class="eco-meta">WebAssembly &middot; *.trn.v.md</span>
+          </a>
+          <a class="eco-card" href="https://floorplan.westness.cc/">
+            <span class="eco-name">Floorplan</span>
+            <span class="eco-meta">.NET / C# &middot; *.cs.v.md</span>
+          </a>
+          <a class="eco-card" href="https://plimsoll.westness.cc/">
+            <span class="eco-name">Plimsoll</span>
+            <span class="eco-meta">Rust &middot; *.rs.v.md</span>
+          </a>
+          <a class="eco-card" href="https://antivenin.westness.cc/">
+            <span class="eco-name">Antivenin</span>
+            <span class="eco-meta">Python &middot; *.py.v.md</span>
+          </a>
+          <a class="eco-card is-current" href="https://storeypole.westness.cc/" aria-current="page">
+            <span class="eco-name">Storeypole</span>
+            <span class="eco-meta">Go &middot; *.go.v.md</span>
+          </a>
+          <a class="eco-card" href="https://portafilter.westness.cc/">
+            <span class="eco-name">Portafilter</span>
+            <span class="eco-meta">TypeScript &middot; *.ts.v.md</span>
+          </a>
+        </div>
+      </div>
+    </section>
   </main>
 
   <footer class="footer">
     <div class="container footer-inner">
       <div class="footer-project">
         <a class="brand" href="./">Storeypole</a>
-        <a class="byline" href="https://westness.cc/">by Brad Westness</a>
+        <span class="footer-sep" aria-hidden="true">&middot;</span>
+        <span class="byline">v0.2.0 &middot; <a href="https://westness.cc/">by Brad Westness</a></span>
       </div>
       <nav aria-label="Project links">
+        <a href="https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole">pkg.go.dev</a>
+        <a href="https://github.com/bradwestness/storeypole/releases">Releases</a>
+        <a href="https://github.com/bradwestness/verifiedmark/blob/main/profiles/go.md">Go 0.1 Profile</a>
         <a href="https://github.com/bradwestness/storeypole/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md">Conformance</a>
         <a href="https://verifiedmark.westness.cc/">VerifiedMark</a>
+        <a href="https://github.com/bradwestness/storeypole">GitHub</a>
         <a href="https://github.com/bradwestness/storeypole/blob/main/LICENSE">MIT license</a>
       </nav>
     </div>
   </footer>
+
+  <script>
+    (function () {
+      var copyBtn = document.getElementById("copy-install");
+      var installCmd = document.getElementById("install-cmd");
+      if (copyBtn && installCmd && navigator.clipboard) {
+        copyBtn.addEventListener("click", function () {
+          navigator.clipboard.writeText(installCmd.textContent || "").then(function () {
+            copyBtn.classList.add("copied");
+            setTimeout(function () { copyBtn.classList.remove("copied"); }, 1600);
+          }).catch(function () {});
+        });
+      }
+
+      var tabs = document.querySelectorAll("[data-tab]");
+      var panels = document.querySelectorAll("[data-panel]");
+      tabs.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var target = btn.getAttribute("data-tab");
+          tabs.forEach(function (t) {
+            var active = t === btn;
+            t.classList.toggle("is-active", active);
+            t.setAttribute("aria-selected", active ? "true" : "false");
+          });
+          panels.forEach(function (p) {
+            p.hidden = p.getAttribute("data-panel") !== target;
+          });
+        });
+      });
+    })();
+  </script>
 </body>
 </html>
