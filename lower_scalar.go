@@ -211,6 +211,9 @@ func (f frame) boxInterface(node *ssa.MakeInterface) (term, error) {
 		}
 		return term{code: "true", sort: failure}, nil
 	}
+	if isModeledPanicInterface(node) {
+		return f.value(node.X)
+	}
 	return f.readerInterface(node.X)
 }
 

@@ -6,6 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Target VerifiedMark Core `0.3` (`verifiedmark-core/0.3`), Report `0.3` (`verifiedmark-report/0.3`), AST `0.3` (`verifiedmark-ast/0.3`), and `verifiedmark-go/0.2`.
+- Emit per-subject `evidence[]` records (`spec`, `spec_digest`, `core`, `profile`, `effective_policy`, `checked_inputs`, `eligible`) alongside `digests` on passing verification reports (`#42`, `#50`).
+- Validate `verifiedmark-report/0.3` `evidence[]` on cross-profile `## Imports` attestations (`passed`, `eligible`, `spec_digest`, `core`, `profile`, `checked_inputs`, compatible `effective_policy.overflow`, monotonic permissions subset, and exact `evidence[].artifact.digest` + `artifact.abi` for executable `.wasm` imports), failing closed at `dependencies` on missing, ambiguous, ineligible, stale, policy-mismatched, or substituted artifacts.
+- Reject `#### Fuzz (1 runs, ...)` at `parse` when any standard generator (`int`, `bytes`, `ascii`, `buf`) has distinct endpoints after constant substitution, and ensure 1-run singleton fuzz blocks execute exactly once (`#43`).
+- Implement scoped HTTP request counts in `#### Scenario:` (`was called <N> times` cumulative including timeouts, and `was called <N> times in last call` preserved across `advance_clock` and failing if no call has run yet), rejecting negative/non-integer counts at `parse` (`#67`).
+- Implement modeled invocation failure assertions (`Then fails with "<fault>"` / `'...'`) in `#### Scenario:` for modeled Go string panics so subsequent `Then` host checks and later `When` steps can continue while keeping `(T, error)` as typed values and never allowing infrastructure, unresolved-effect, budget, precondition, or inconclusive errors to satisfy `fails with` (`#68`).
+- Implement immutable `let <ident> = <expr>` bindings in `#### Simulate`, evaluating once per seed in lexical order and rejecting `let result = ...`, duplicate bindings, and `- Given` after `let` at `parse` (`#70`).
+- Support explicit multi-receiver Mermaid sequence participants (`participant <Alias> as <workspace/module>` / `actor <Alias> as <workspace/module>`), rejecting duplicate aliases at `parse`, resolving bound implementation receivers against workspace modules before export lookup (failing at `dependencies` on missing, ambiguous, or unbound multi-receiver targets), and allowing unbound external callers (`#45`).
+
+### Changed
+
+- Pin upstream VerifiedMark conformance checks in CI and release workflows to `f123861bc2d4a1dc87532f2a4efddd94caabbf10` and enable `check-shared-execution.py --probe-03`.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added

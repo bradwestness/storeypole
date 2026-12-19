@@ -116,17 +116,31 @@ func TestForeignImportRequiresMatchingPassingAttestation(t *testing.T) {
 	consumer := strings.Replace(identitySpec, "## Behavior", "## Imports\n- `pricing.rs.v.md`\n## Behavior", 1)
 	dir := samplePackage(t, consumer, "func Value(x int64) int64 { return x }")
 	const foreign = "# pricing\n## Permissions\n- Only: `pure`\n## Behavior\n### `price() -> i64`\n- Returns `result == 1`\n"
+	const foreignSrc = "pub fn price() -> i64 { 1 }\n"
 	writeDependencySpec(t, dir, "pricing.rs.v.md", foreign)
+	writeDependencySpec(t, dir, "pricing.rs", foreignSrc)
 	options := storeypole.VerifyOptions{}
 	rejected(t, storeypole.Verify(t.Context(), []string{dir}, options), "dependencies")
-	sidecar := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","profile":"verifiedmark-rust/0.2","passed":true,"diagnostics":[],"digests":{"pricing.rs.v.md":"sha256:%x"}}`, sha256.Sum256([]byte(foreign)))
+	sidecar := fmt.Sprintf(
+		`{"schema_version":"verifiedmark-report/0.3","profile":"verifiedmark-rust/0.3","passed":true,"stage":"ok","diagnostics":[],"digests":{"pricing.rs.v.md":"sha256:%x"},"evidence":[{"spec":"pricing.rs.v.md","spec_digest":"sha256:%x","core":"verifiedmark-core/0.3","profile":"verifiedmark-rust/0.3","effective_policy":{"permissions":{"mode":"only","capabilities":["pure"]},"overflow":"checked"},"checked_inputs":{"pricing.rs":"sha256:%x"},"eligible":true}]}`,
+		sha256.Sum256([]byte(foreign)), sha256.Sum256([]byte(foreign)), sha256.Sum256([]byte(foreignSrc)),
+	)
 	writeDependencySpec(t, dir, "pricing.rs.v.md.verified.json", sidecar)
 	if report := storeypole.Verify(t.Context(), []string{dir}, options); !report.Passed {
 		t.Fatalf("valid attestation failed: %+v", report)
 	}
-	writeDependencySpec(t, dir, "pricing.rs.v.md.verified.json", strings.Replace(sidecar, "\"passed\":true", "\"passed\":true,\"extensions\":{\"partial_conformance\":true}", 1))
+	// Ineligible evidence must fail closed at dependencies.
+	writeDependencySpec(t, dir, "pricing.rs.v.md.verified.json", strings.Replace(sidecar, `"eligible":true`, `"eligible":false`, 1))
 	rejected(t, storeypole.Verify(t.Context(), []string{dir}, options), "dependencies")
+	// Incompatible overflow policy must fail closed at dependencies.
+	writeDependencySpec(t, dir, "pricing.rs.v.md.verified.json", strings.Replace(sidecar, `"overflow":"checked"`, `"overflow":"unbounded"`, 1))
+	rejected(t, storeypole.Verify(t.Context(), []string{dir}, options), "dependencies")
+	// Stale checked_input must fail closed at dependencies.
 	writeDependencySpec(t, dir, "pricing.rs.v.md.verified.json", sidecar)
+	writeDependencySpec(t, dir, "pricing.rs", foreignSrc+"\n")
+	rejected(t, storeypole.Verify(t.Context(), []string{dir}, options), "dependencies")
+	writeDependencySpec(t, dir, "pricing.rs", foreignSrc)
+	// Stale foreign spec must fail closed at dependencies.
 	writeDependencySpec(t, dir, "pricing.rs.v.md", foreign+"\n")
 	rejected(t, storeypole.Verify(t.Context(), []string{dir}, options), "dependencies")
 }
@@ -175,31 +189,39 @@ func TestForeignImportProfilesAndAttestationBundle(t *testing.T) {
 	requireZ3(t)
 	cases := []struct {
 		file    string
+		srcFile string
 		profile string
 	}{
-		{"calc.py.v.md", "verifiedmark-python/0.1"},
-		{"calc.ts.v.md", "verifiedmark-ts/0.1"},
-		{"calc.trn.v.md", "verifiedmark-wasm/0.2"},
+		{"calc.py.v.md", "calc.py", "verifiedmark-python/0.2"},
+		{"calc.ts.v.md", "calc.ts", "verifiedmark-ts/0.2"},
+		{"calc.trn.v.md", "calc.trn", "verifiedmark-wasm/0.3"},
 	}
 	const foreign = "# calc\n## Permissions\n- Only: `pure`\n## Behavior\n### `step(x: i64) -> i64`\n- Returns `result == x`\n"
+	const foreignSrc = "step(x) = x\n"
 	for _, tc := range cases {
 		t.Run(tc.file, func(t *testing.T) {
 			consumer := strings.Replace(identitySpec, "## Behavior", "## Imports\n- `"+tc.file+"`\n## Behavior", 1)
 			dir := samplePackage(t, consumer, "func Value(x int64) int64 { return x }")
 			writeDependencySpec(t, dir, tc.file, foreign)
-			extensions := ""
-			if tc.profile == "verifiedmark-wasm/0.2" {
+			writeDependencySpec(t, dir, tc.srcFile, foreignSrc)
+			artifact := ""
+			if tc.profile == "verifiedmark-wasm/0.3" {
 				wasmBytes := wasmIdentityI64("step")
 				writeDependencyBytes(t, dir, "calc.wasm", wasmBytes)
-				extensions = fmt.Sprintf(`,"extensions":{"artifact_digests":{"calc.wasm":"sha256:%x"}}`, sha256.Sum256(wasmBytes))
+				artifact = fmt.Sprintf(`,"artifact":{"path":"calc.wasm","digest":"sha256:%x","abi":"wasm-core-v1"}`, sha256.Sum256(wasmBytes))
 			}
-			bundle := fmt.Sprintf(`{"schema_version":"verifiedmark-report/0.2","passed":true,"diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.2","profile":%q,"passed":true,"diagnostics":[],"digests":{%q:"sha256:%x"}%s}]}`, tc.profile, tc.file, sha256.Sum256([]byte(foreign)), extensions)
+			specDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreign)))
+			srcDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(foreignSrc)))
+			bundle := fmt.Sprintf(
+				`{"schema_version":"verifiedmark-report/0.3","passed":true,"stage":"ok","diagnostics":[],"reports":[{"schema_version":"verifiedmark-report/0.3","profile":%q,"passed":true,"stage":"ok","diagnostics":[],"digests":{%q:%q},"evidence":[{"spec":%q,"spec_digest":%q,"core":"verifiedmark-core/0.3","profile":%q,"effective_policy":{"permissions":{"mode":"only","capabilities":["pure"]},"overflow":"checked"},"checked_inputs":{%q:%q}%s,"eligible":true}]}]}`,
+				tc.profile, tc.file, specDigest, tc.file, specDigest, tc.profile, tc.srcFile, srcDigest, artifact,
+			)
 			bundlePath := filepath.Join(dir, "bundle.json")
 			writeDependencySpec(t, dir, "bundle.json", bundle)
 			if report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{Attestations: bundlePath}); !report.Passed {
 				t.Fatalf("foreign import %s with bundle failed: %+v", tc.file, report)
 			}
-			tampered := strings.Replace(bundle, fmt.Sprintf("%x", sha256.Sum256([]byte(foreign))), strings.Repeat("0", 64), 1)
+			tampered := strings.Replace(bundle, fmt.Sprintf("%x", sha256.Sum256([]byte(foreign))), strings.Repeat("0", 64), 2)
 			writeDependencySpec(t, dir, "bundle.json", tampered)
 			rejected(t, storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{Attestations: bundlePath}), "dependencies")
 		})

@@ -1,0 +1,24 @@
+{
+  "schema_version": "verifiedmark-report/0.3",
+  "profile": "verifiedmark-wasm/0.3",
+  "passed": true,
+  "stage": "ok",
+  "evidence": [
+    {
+      "spec": "native.trn.v.md",
+      "spec_digest": "md5:bad",
+      "core": "verifiedmark-core/0.3",
+      "profile": "verifiedmark-wasm/0.3",
+      "effective_policy": {
+        "permissions": {
+          "mode": "only",
+          "capabilities": ["pure"]
+        },
+        "overflow": "checked"
+      },
+      "checked_inputs": {},
+      "eligible": true
+    }
+  ],
+  "diagnostics": []
+}

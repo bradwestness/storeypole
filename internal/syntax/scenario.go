@@ -2,20 +2,26 @@ package syntax
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
 
-const coreQuoted = `(?:b?"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')`
+const (
+	coreQuoted = `(?:b?"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')`
+	textQuoted = `(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')`
+)
 
 var (
-	hostStore    = regexp.MustCompile(`^(db|fs)\[\s*(` + coreQuoted + `)\s*\]\s*(.*)$`)
-	hostHTTP     = regexp.MustCompile(`^http\s+([A-Z]+)\s+(` + coreQuoted + `)\s+(.+)$`)
-	httpResponse = regexp.MustCompile(`^->\s*([0-9]{3})\s+(` + coreQuoted + `)$`)
-	hostNet      = regexp.MustCompile(`^net\s+(tcp)\s+(` + coreQuoted + `)\s+(.+)$`)
-	netResponse  = regexp.MustCompile(`^->\s*(` + coreQuoted + `)$`)
-	advanceClock = regexp.MustCompile(`^advance_clock\(\s*[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h)\s*\)$`)
-	quotedValue  = regexp.MustCompile(`^` + coreQuoted + `$`)
+	hostStore       = regexp.MustCompile(`^(db|fs)\[\s*(` + coreQuoted + `)\s*\]\s*(.*)$`)
+	hostHTTP        = regexp.MustCompile(`^http\s+([A-Z]+)\s+(` + coreQuoted + `)\s+(.+)$`)
+	httpResponse    = regexp.MustCompile(`^->\s*([0-9]{3})\s+(` + coreQuoted + `)$`)
+	httpCalledCount = regexp.MustCompile(`^was called ([0-9]+) times( in last call)?$`)
+	failsWithClause = regexp.MustCompile(`^fails with (` + textQuoted + `)$`)
+	hostNet         = regexp.MustCompile(`^net\s+(tcp)\s+(` + coreQuoted + `)\s+(.+)$`)
+	netResponse     = regexp.MustCompile(`^->\s*(` + coreQuoted + `)$`)
+	advanceClock    = regexp.MustCompile(`^advance_clock\(\s*[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h)\s*\)$`)
+	quotedValue     = regexp.MustCompile(`^` + coreQuoted + `$`)
 )
 
 func validScenarioStep(kind, expr string) bool {
@@ -62,6 +68,9 @@ func validHTTPDirective(kind, directive string) bool {
 	if directive == "was called" || directive == "was not called" {
 		return true
 	}
+	if _, _, ok := MatchHTTPCalledCount(directive); ok {
+		return true
+	}
 	value, ok := strings.CutPrefix(directive, "was called with ")
 	return ok && scenarioBytes(value)
 }
@@ -75,6 +84,9 @@ func validNetDirective(kind, directive string) bool {
 		return match != nil && scenarioBytes(match[1])
 	}
 	if directive == "was called" || directive == "was not called" {
+		return true
+	}
+	if _, _, ok := MatchHTTPCalledCount(directive); ok {
 		return true
 	}
 	value, ok := strings.CutPrefix(directive, "was called with ")
@@ -104,6 +116,9 @@ func validScenarioSetup(expr string) bool {
 }
 
 func validScenarioAssertion(expr string) bool {
+	if _, ok := MatchFailsWith(expr); ok {
+		return true
+	}
 	target, remainder, ok := strings.Cut(expr, " ")
 	if !ok || (target != "returns" && target != "stdout") {
 		return false
@@ -183,6 +198,32 @@ func MatchNet(expr string) []string { return hostNet.FindStringSubmatch(expr) }
 
 // MatchNetResponse returns the quoted payload in a scripted net response.
 func MatchNetResponse(expr string) []string { return netResponse.FindStringSubmatch(expr) }
+
+// MatchHTTPCalledCount parses "was called <N> times [in last call]".
+func MatchHTTPCalledCount(directive string) (int, bool, bool) {
+	match := httpCalledCount.FindStringSubmatch(directive)
+	if match == nil {
+		return 0, false, false
+	}
+	n, err := strconv.Atoi(match[1])
+	if err != nil || n < 0 {
+		return 0, false, false
+	}
+	return n, match[2] != "", true
+}
+
+// MatchFailsWith parses `fails with "<fault>"` or `fails with '<fault>'`.
+func MatchFailsWith(expr string) (string, bool) {
+	match := failsWithClause.FindStringSubmatch(strings.TrimSpace(expr))
+	if match == nil {
+		return "", false
+	}
+	fault, ok := DecodeString(match[1])
+	if !ok || fault == "" {
+		return "", false
+	}
+	return fault, true
+}
 
 func IsClockAdvance(expr string) bool { return advanceClock.MatchString(expr) }
 

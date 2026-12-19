@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json",
+  "title": "VerifiedMark Verification Report (v0.3)",
+  "description": "Canonical machine-readable verification report, diagnostic (with optional LSP spans), completeness telemetry, federated workspace reports, structured federation evidence, and counterexample witness schema for VerifiedMark Core v0.3 CLI (--json) and MCP verification oracles.",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "passed",
+    "diagnostics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "verifiedmark-report/0.3",
+      "description": "Fixed report schema version identifier."
+    },
+    "profile": {
+      "type": "string",
+      "pattern": "^verifiedmark-[a-z0-9-]+/[0-9]+\\.[0-9]+$",
+      "description": "Canonical VerifiedMark Profile identifier used during verification."
+    },
+    "tool": {
+      "type": "object",
+      "description": "Implementing verifier identity.",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "passed": {
+      "type": "boolean",
+      "description": "True if and only if all verification gates succeeded with zero error-severity diagnostics."
+    },
+    "stage": {
+      "$ref": "#/$defs/reportStage",
+      "description": "Top-level summary stage: 'ok' when passed is true, or the primary failing pipeline stage when passed is false."
+    },
+    "message": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Concise human- and agent-actionable summary of the verification outcome."
+    },
+    "summary": {
+      "$ref": "#/$defs/summary"
+    },
+    "diagnostics": {
+      "type": "array",
+      "description": "Ordered list of deterministic verification diagnostics emitted across pipeline stages.",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "reports": {
+      "type": "array",
+      "description": "Optional child per-profile verification reports when aggregating a federated multi-language workspace.",
+      "items": {
+        "oneOf": [
+          { "$ref": "#" },
+          { "$ref": "https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json" }
+        ]
+      }
+    },
+    "digests": {
+      "type": "object",
+      "description": "Optional map of relative specification paths to prefixed lowercase hex content digests ('sha256:<64 hex>' or 'blake3:<64 hex>').",
+      "additionalProperties": {
+        "$ref": "#/$defs/contentDigest"
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "description": "Optional structured per-subject federation evidence records binding specification digests, effective policy, checked implementation/manifest inputs, and optional linked executable artifacts (SPEC.md §10.4).",
+      "items": {
+        "$ref": "#/$defs/verificationEvidence"
+      }
+    },
+    "extensions": {
+      "type": "object",
+      "description": "Open extension bag for profile- or tool-specific telemetry (e.g. Wasm byte size, fuel counts, arena usage, proof cache paths).",
+      "additionalProperties": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "passed": { "const": false } },
+        "required": ["passed"]
+      },
+      "then": {
+        "properties": {
+          "diagnostics": {
+            "minItems": 1
+          }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "contentDigest": {
+      "type": "string",
+      "pattern": "^(sha256|blake3):[0-9a-f]{64}$"
+    },
+    "stage": {
+      "type": "string",
+      "enum": [
+        "parse",
+        "dependencies",
+        "check",
+        "capabilities",
+        "export",
+        "proof",
+        "budget",
+        "scenario",
+        "simulate",
+        "coverage",
+        "mutation",
+        "tool"
+      ],
+      "description": "Normative VerifiedMark Core v0.3 pipeline stage."
+    },
+    "reportStage": {
+      "oneOf": [
+        { "const": "ok" },
+        { "$ref": "#/$defs/stage" }
+      ]
+    },
+    "completenessMetric": {
+      "type": "object",
+      "description": "Aggregate deterministic completeness ratio (count <= total; e.g., covered branches or killed mutants).",
+      "required": ["count", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "effectivePolicy": {
+      "type": "object",
+      "description": "Resolved effective permissions and limits (including profile defaults and inherited ancestor manifests) active when verifying a subject.",
+      "required": ["permissions", "overflow"],
+      "additionalProperties": false,
+      "properties": {
+        "permissions": {
+          "type": "object",
+          "required": ["mode", "capabilities"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "enum": ["only", "allow", "deny", "unspecified"] },
+            "capabilities": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "denied": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+          }
+        },
+        "overflow": {
+          "type": "string",
+          "enum": ["unbounded", "checked", "bv"]
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "artifactBinding": {
+      "type": "object",
+      "description": "Executable artifact identity and profile ABI mapping required for executable cross-profile linking.",
+      "required": ["path", "digest", "abi"],
+      "additionalProperties": false,
+      "properties": {
+        "path": { "type": "string", "minLength": 1 },
+        "digest": { "$ref": "#/$defs/contentDigest" },
+        "abi": { "type": "string", "minLength": 1 }
+      }
+    },
+    "verificationEvidence": {
+      "type": "object",
+      "description": "Per-subject verification evidence record for Core §10.4 federation.",
+      "required": ["spec", "spec_digest", "core", "profile", "effective_policy", "checked_inputs", "eligible"],
+      "additionalProperties": false,
+      "properties": {
+        "spec": { "type": "string", "minLength": 1 },
+        "spec_digest": { "$ref": "#/$defs/contentDigest" },
+        "core": {
+          "type": "string",
+          "pattern": "^verifiedmark-core/[0-9]+\\.[0-9]+$"
+        },
+        "profile": {
+          "type": "string",
+          "pattern": "^verifiedmark-[a-z0-9-]+/[0-9]+\\.[0-9]+$"
+        },
+        "effective_policy": { "$ref": "#/$defs/effectivePolicy" },
+        "checked_inputs": {
+          "type": "object",
+          "description": "Map of workspace-relative checked implementation, manifest, or dependency input paths to content digests.",
+          "additionalProperties": { "$ref": "#/$defs/contentDigest" }
+        },
+        "artifact": { "$ref": "#/$defs/artifactBinding" },
+        "eligible": {
+          "type": "boolean",
+          "description": "True if and only if the producer verified full mandatory coverage for this subject and the evidence is eligible for federation trust."
+        }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "description": "Aggregate deterministic verification counts and optional completeness telemetry.",
+      "additionalProperties": false,
+      "properties": {
+        "specs_checked": { "type": "integer", "minimum": 0 },
+        "proofs_proved": { "type": "integer", "minimum": 0 },
+        "proofs_cached": { "type": "integer", "minimum": 0 },
+        "examples_checked": { "type": "integer", "minimum": 0 },
+        "state_machines_verified": { "type": "integer", "minimum": 0 },
+        "fuzz_runs": { "type": "integer", "minimum": 0 },
+        "simulations_run": { "type": "integer", "minimum": 0 },
+        "branch_coverage": { "$ref": "#/$defs/completenessMetric" },
+        "mutation_completeness": { "$ref": "#/$defs/completenessMetric" }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "required": ["stage", "message"],
+      "additionalProperties": false,
+      "properties": {
+        "stage": { "$ref": "#/$defs/stage" },
+        "severity": {
+          "type": "string",
+          "enum": ["error", "warning"],
+          "default": "error"
+        },
+        "code": { "type": "string", "minLength": 1 },
+        "spec": { "type": "string", "minLength": 1 },
+        "file": { "type": "string", "minLength": 1 },
+        "target": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "end_line": { "type": "integer", "minimum": 1 },
+        "end_column": { "type": "integer", "minimum": 1 },
+        "message": { "type": "string", "minLength": 1 },
+        "witness": { "$ref": "#/$defs/witness" }
+      }
+    },
+    "witness": {
+      "type": "object",
+      "description": "Concrete falsifying counterexample or deterministic replay witness.",
+      "additionalProperties": true,
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["smt", "example", "fuzz", "fsm", "scenario", "simulate", "coverage", "mutation"]
+        },
+        "seed": { "type": "integer", "minimum": 0 },
+        "inputs": { "type": "object", "additionalProperties": true },
+        "expected": {},
+        "actual": {}
+      }
+    }
+  }
+}

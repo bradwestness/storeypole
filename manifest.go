@@ -13,6 +13,7 @@ import (
 type manifestCeiling struct {
 	explicit     bool
 	caps         capabilitySet
+	denied       []string
 	overflow     overflowMode
 	instructions int
 }
@@ -20,6 +21,7 @@ type manifestCeiling struct {
 func (parent manifestCeiling) narrowPermissions(policy goPolicy) (manifestCeiling, error) {
 	permission := policy.permissions
 	next := parent
+	next.denied = slices.Clone(parent.denied)
 	switch permission.Mode {
 	case "only":
 		next.explicit = true
@@ -30,6 +32,12 @@ func (parent manifestCeiling) narrowPermissions(policy goPolicy) (manifestCeilin
 	case "deny":
 		next.explicit = true
 	}
+	for _, capName := range permission.Denied {
+		if !slices.Contains(next.denied, capName) {
+			next.denied = append(next.denied, capName)
+		}
+	}
+	slices.Sort(next.denied)
 	next.caps &^= capabilities(permission.Denied)
 	if excess := next.caps &^ parent.caps; parent.explicit && excess != 0 {
 		return next, fmt.Errorf("permission directive widens the ancestor ceiling by allowing %s", excess)
@@ -92,6 +100,7 @@ func applyManifests(dir string, specs []specFile) *Diagnostic {
 		ceiling = next
 	}
 	for i := range specs {
+		specs[i].manifests = slices.Clone(paths)
 		if diagnostic := ceiling.applyToSpec(&specs[i], inherited); diagnostic != nil {
 			return diagnostic
 		}
@@ -105,6 +114,7 @@ func (ceiling manifestCeiling) applyToSpec(file *specFile, inherited []bindingDe
 		return diagnostic
 	}
 	file.caps = next.caps
+	file.denied = next.denied
 	file.overflow = next.overflow
 	file.maxInstructions = next.instructions
 	if file.overflow == "" {

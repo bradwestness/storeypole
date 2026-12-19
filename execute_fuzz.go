@@ -126,17 +126,16 @@ func (v executableVerifier) fuzz(e entry, suite syntax.Fuzz, names map[string]co
 	}
 	for i := range suite.Runs {
 		seed := uint64(i)
-		if i == 0 {
+		switch i {
+		case 0:
 			if d := v.fuzzCase(e, suite, names, generators, properties, seed, -1); d != nil {
 				return d
 			}
-		}
-		if i == suite.Runs-1 {
+		case suite.Runs - 1:
 			if d := v.fuzzCase(e, suite, names, generators, properties, seed, 1); d != nil {
 				return d
 			}
-		}
-		if i > 0 && i < suite.Runs-1 {
+		default:
 			if d := v.fuzzCase(e, suite, names, generators, properties, seed, 0); d != nil {
 				return d
 			}

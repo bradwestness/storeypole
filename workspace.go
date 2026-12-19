@@ -23,6 +23,8 @@ type specFile struct {
 	digest          string
 	spec            specification
 	caps            capabilitySet
+	denied          []string
+	manifests       []string
 	overflow        overflowMode
 	bindings        []bindingDecl
 }
@@ -31,9 +33,10 @@ type entry struct {
 	maxInstructions int
 	native          bool
 	function
-	spec string
-	caps capabilitySet
-	impl *ssa.Function
+	spec           string
+	caps           capabilitySet
+	impl           *ssa.Function
+	expectedFaults map[string]bool
 }
 
 func (e entry) diagnostic(stage string, line int, message string) Diagnostic {
@@ -127,13 +130,14 @@ func packageEntries(ir *ssa.Package, specs []specFile, enums map[string]*enumDef
 	var entries []entry
 	active := make(map[*ssa.Function]entry)
 	for _, file := range specs {
+		faults := specExpectedFaults(file)
 		for i, fn := range file.spec.functions {
 			fn.enums, fn.records = enums, records
 			if i == 0 {
 				fn.workloads.sequences = append(slices.Clone(fn.workloads.sequences), file.spec.sequences...)
 				fn.workloads.machines = append(slices.Clone(fn.workloads.machines), file.spec.machines...)
 			}
-			e := entry{maxInstructions: file.maxInstructions, native: file.spec.kind == "tests", function: fn, spec: file.path, caps: file.caps, impl: implementationFunction(ir, fn)}
+			e := entry{maxInstructions: file.maxInstructions, native: file.spec.kind == "tests", function: fn, spec: file.path, caps: file.caps, impl: implementationFunction(ir, fn), expectedFaults: faults[fn.name]}
 			entries = append(entries, e)
 			if e.impl != nil {
 				active[e.impl] = e

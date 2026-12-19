@@ -1,6 +1,6 @@
 # VerifiedMark conformance
 
-Storeypole targets VerifiedMark `v0.2.4` (`a025b2b8`), implementing `verifiedmark-core/0.2` through the frozen Go profile `verifiedmark-go/0.1` and emitting `verifiedmark-report/0.2` verification reports. Reports still carry `extensions.partial_conformance` while broader Go SSA coverage (loops, slices, maps, generics) and non-Wasm foreign runtime ABI bridges remain open. Core conformance requires sections 2–12 of the tagged specification. [Storeypole Go bindings](profiles/go.md) · [VerifiedMark Core specification](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/SPEC.md#1-conformance--terminology) · [Frozen Go 0.1 profile](https://github.com/bradwestness/verifiedmark/blob/v0.2.4/profiles/go.md)
+Storeypole targets VerifiedMark Core `0.3` draft (`f123861b`), implementing `verifiedmark-core/0.3` through the Go profile `verifiedmark-go/0.2` and emitting `verifiedmark-report/0.3` verification reports with per-subject `evidence[]`. Reports still carry `extensions.partial_conformance` while broader Go SSA coverage (loops, slices, maps, generics) and non-Wasm foreign runtime ABI bridges remain open. Core conformance requires sections 2–12 of the specification. [Storeypole Go bindings](profiles/go.md) · [VerifiedMark Core specification](https://github.com/bradwestness/verifiedmark/blob/f123861bc2d4a1dc87532f2a4efddd94caabbf10/SPEC.md#1-conformance--terminology) · [Go 0.2 profile](https://github.com/bradwestness/verifiedmark/blob/f123861bc2d4a1dc87532f2a4efddd94caabbf10/profiles/go.md)
 
 | Core area | Checks exercised in Storeypole | Open work |
 | --- | --- | --- |
@@ -12,7 +12,7 @@ Storeypole targets VerifiedMark `v0.2.4` (`a025b2b8`), implementing `verifiedmar
 
 ## Verification evidence
 
-CI and release workflows run all 10 [upstream frozen `verifiedmark-go/0.1` verdicts](https://github.com/bradwestness/verifiedmark/blob/a025b2b819ebeb2fa2d747ce01bcbe3bc9378dea/conformance/go-verdicts.json) (10/10 passing) and the shared execution corpus (default and `--wide`) pinned to VerifiedMark `v0.2.4` (`a025b2b8`) against a built Storeypole CLI. The corpus covers the shared proof and example boundary, the wide integer boundary (`2^53 + 1`), gate ordering probes (`--probe-gates`), checked overflow and `## Expect Failure` probes (`--probe-core`), custom pointer/value error structs, ambient clock rejection, and typed-nil error cases. Dropping a typed-nil error fails at `proof` with input `0`.
+CI and release workflows run all 10 [upstream Go profile verdicts](https://github.com/bradwestness/verifiedmark/blob/f123861bc2d4a1dc87532f2a4efddd94caabbf10/conformance/go-verdicts.json) (10/10 passing) and the shared execution corpus (default, `--wide`, and `--probe-03`) pinned to VerifiedMark `f123861b` against a built Storeypole CLI. The corpus covers the shared proof and example boundary, the wide integer boundary (`2^53 + 1`), Core 0.3 and Report 0.3 probes (`--probe-03`), gate ordering probes (`--probe-gates`), checked overflow and `## Expect Failure` probes (`--probe-core`), custom pointer/value error structs, ambient clock rejection, and typed-nil error cases. Dropping a typed-nil error fails at `proof` with input `0`.
 
 ```sh
 go test -v -run 'TestCoreParserConformance|TestCoreASTMatchesPublishedSchema|TestVerificationOutputMatchesPublishedSchema' .

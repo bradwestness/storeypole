@@ -1,7 +1,11 @@
 package syntax
 
 import (
+	"fmt"
+	"maps"
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -37,8 +41,8 @@ func ParseScenario(body Section, label string) (Scenario, error) {
 		if err != nil {
 			return suite, err
 		}
-		if (kind == "Given" && called) || (kind == "Then" && !called) {
-			return suite, line.Errorf("scenario setup must precede invocations and assertions must follow an invocation")
+		if kind == "Then" && !called {
+			return suite, line.Errorf("scenario assertions must follow an invocation")
 		}
 		called = called || kind == "When"
 		suite.Steps = append(suite.Steps, ScenarioStep{Line: line.Number, Kind: kind, Expression: value})
@@ -84,16 +88,79 @@ func ParseFuzz(body Section, header string) (Fuzz, error) {
 	return suite, err
 }
 
+// CheckSingleRunFuzz rejects a 1-run Fuzz block when any standard generator
+// declares distinct endpoints after substituting module constants (Core §8.4).
+func CheckSingleRunFuzz(suite Fuzz, constants map[string]string) error {
+	if suite.Runs != 1 {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(suite.Generators)) {
+		spec := suite.Generators[name]
+		_, tail, ok := strings.Cut(spec, "(")
+		args, ends := strings.CutSuffix(tail, ")")
+		if !ok || !ends {
+			continue
+		}
+		for _, r := range CommaList(args) {
+			lo, hi, split := strings.Cut(r, "..=")
+			if !split {
+				continue
+			}
+			a, aOK := parseFuzzBound(lo, constants)
+			b, bOK := parseFuzzBound(hi, constants)
+			if aOK && bOK && a != b {
+				return (Line{Number: suite.Line}).Errorf("1-run Fuzz generator %s has distinct endpoints (%s)", name, r)
+			}
+		}
+	}
+	return nil
+}
+
+func parseFuzzBound(token string, constants map[string]string) (int64, bool) {
+	token = strings.TrimSpace(token)
+	if value, ok := constants[token]; ok {
+		token = value
+	}
+	n, err := ParseSigned(token, 64)
+	return n, err == nil
+}
+
+// SimulationBinding records an immutable `let <ident> = <expr>` binding in #### Simulate.
+type SimulationBinding struct {
+	Name       string
+	Expression string
+	Line       int
+}
+
+// SimulationStep preserves lexical order of `let` bindings and property assertions in #### Simulate.
+type SimulationStep struct {
+	Name       string
+	Expression string
+	Line       int
+}
+
+var simLetPattern = regexp.MustCompile(`^let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$`)
+
 type Simulation struct {
 	Line       int
 	Seeds      int
 	Start      uint64
 	Given      []string
+	Bindings   []SimulationBinding
 	Properties []string
+	Steps      []SimulationStep
 }
 
 func (s Simulation) AST() map[string]any {
-	return map[string]any{"seeds": s.Seeds, "seed_start": s.Start, "given": s.Given, "faults": []string{}, "properties": s.Properties}
+	out := map[string]any{"seeds": s.Seeds, "seed_start": s.Start, "given": s.Given, "faults": []string{}, "properties": s.Properties}
+	if len(s.Bindings) > 0 {
+		bindings := make([]map[string]any, 0, len(s.Bindings))
+		for _, b := range s.Bindings {
+			bindings = append(bindings, map[string]any{"name": b.Name, "expression": b.Expression, "line": b.Line})
+		}
+		out["bindings"] = bindings
+	}
+	return out
 }
 
 func ParseSimulation(body Section, header string) (Simulation, error) {
@@ -118,6 +185,59 @@ func ParseSimulation(body Section, header string) (Simulation, error) {
 		return suite, err
 	}
 	suite.Given = given
-	suite.Properties, err = coreProperties(body.Heading, lines, "simulation")
-	return suite, err
+	if err := parseSimulationBody(body.Heading, lines, &suite); err != nil {
+		return suite, err
+	}
+	return suite, nil
+}
+
+func parseSimulationBody(heading Line, lines []Line, suite *Simulation) error {
+	seen := make(map[string]bool)
+	for _, line := range lines {
+		if strings.HasPrefix(line.Text, "- Given ") {
+			return line.Errorf("Simulate '- Given' directives must appear before bindings and property bullets")
+		}
+		text, bullet := strings.CutPrefix(line.Text, "- ")
+		value, code := Code(text)
+		if !bullet || !code {
+			return line.Errorf("expected a backtick-delimited simulation property or let binding")
+		}
+		trimmed := strings.TrimSpace(value)
+		if trimmed == "let" || strings.HasPrefix(trimmed, "let ") {
+			if err := addSimulationBinding(line, trimmed, seen, suite); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := CheckExpr(line, value, false); err != nil {
+			return err
+		}
+		suite.Properties = append(suite.Properties, value)
+		suite.Steps = append(suite.Steps, SimulationStep{Expression: value, Line: line.Number})
+	}
+	if len(suite.Properties) == 0 {
+		return heading.Errorf("simulation must declare a property")
+	}
+	return nil
+}
+
+func addSimulationBinding(line Line, trimmed string, seen map[string]bool, suite *Simulation) error {
+	match := simLetPattern.FindStringSubmatch(trimmed)
+	if match == nil {
+		return line.Errorf("malformed Simulate 'let' binding %q", trimmed)
+	}
+	name, rhs := match[1], strings.TrimSpace(match[2])
+	if strings.EqualFold(name, "result") {
+		return line.Errorf("Simulate 'let' binding must not use reserved name 'result'")
+	}
+	if seen[name] {
+		return line.Errorf("duplicate Simulate 'let' binding %q", name)
+	}
+	if err := CheckExpr(line, rhs, false); err != nil {
+		return fmt.Errorf("line %d: invalid Simulate 'let' initializer: %w", line.Number, err)
+	}
+	seen[name] = true
+	suite.Bindings = append(suite.Bindings, SimulationBinding{Name: name, Expression: rhs, Line: line.Number})
+	suite.Steps = append(suite.Steps, SimulationStep{Name: name, Expression: rhs, Line: line.Number})
+	return nil
 }

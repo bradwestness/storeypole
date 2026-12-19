@@ -178,21 +178,13 @@ func ReadDiagram(model *DocumentAST, section Section, kind, name string) error {
 	}
 	for _, line := range section.Lines {
 		if line.Fence == "mermaid" && entry["mermaid"] == nil {
-			if !coreDiagramHeader(kind, line.Body) {
-				return line.Errorf("invalid Mermaid header for %s", kind)
+			if err := readDiagramFence(entry, line, kind); err != nil {
+				return err
 			}
-			entry["mermaid"] = line.Body
 			continue
 		}
-		if !strings.HasPrefix(line.Text, "- ") {
-			return line.Errorf("expected a Mermaid block or diagram directive")
-		}
-		key, value, ok := Directive(line)
-		if !ok || value == "" {
-			return line.Errorf("expected a Mermaid block or diagram directive")
-		}
-		if err := coreDiagramOption(entry, key, value, kind, strings.HasPrefix(section.Heading.Text, "#### ")); err != nil {
-			return line.Errorf("%v", err)
+		if err := readDiagramDirective(entry, section, line, kind); err != nil {
+			return err
 		}
 	}
 	if entry["mermaid"] == nil {
@@ -205,6 +197,33 @@ func ReadDiagram(model *DocumentAST, section Section, kind, name string) error {
 		model.Sequences = append(model.Sequences, entry)
 	case "topology":
 		model.Topology = entry["mermaid"].(string)
+	}
+	return nil
+}
+
+func readDiagramFence(entry map[string]any, line Line, kind string) error {
+	if !coreDiagramHeader(kind, line.Body) {
+		return line.Errorf("invalid Mermaid header for %s", kind)
+	}
+	if kind == "sequence" {
+		if err := attachSequenceParticipants(entry, line); err != nil {
+			return err
+		}
+	}
+	entry["mermaid"] = line.Body
+	return nil
+}
+
+func readDiagramDirective(entry map[string]any, section Section, line Line, kind string) error {
+	if !strings.HasPrefix(line.Text, "- ") {
+		return line.Errorf("expected a Mermaid block or diagram directive")
+	}
+	key, value, ok := Directive(line)
+	if !ok || value == "" {
+		return line.Errorf("expected a Mermaid block or diagram directive")
+	}
+	if err := coreDiagramOption(entry, key, value, kind, strings.HasPrefix(section.Heading.Text, "#### ")); err != nil {
+		return line.Errorf("%v", err)
 	}
 	return nil
 }

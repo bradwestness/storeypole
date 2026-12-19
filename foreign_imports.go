@@ -63,8 +63,9 @@ func (w *dependencyWorkspace) loadForeignSpec(importer specFile, spec specImport
 }
 
 func (w *dependencyWorkspace) verifyForeignAttestation(importer specFile, spec specImport, root, target, profile string, source []byte, model *syntax.DocumentAST, caps capabilitySet) *Diagnostic {
-	if profile == "verifiedmark-wasm/0.2" {
-		binding, err := resolveWasmModule(root, target, profile, source, model, caps, w.attestations)
+	check := foreignEvidenceCheck(importer, spec, root, target, profile, source)
+	if profile == "verifiedmark-wasm/0.3" {
+		binding, err := resolveWasmModule(root, target, check, model, caps, importer.overflow, w.attestations)
 		if err != nil {
 			return dependencyDiagnostic(importer.path, spec.line, err.Error())
 		}
@@ -72,10 +73,54 @@ func (w *dependencyWorkspace) verifyForeignAttestation(importer specFile, spec s
 		w.registerWasmImport(importer.path, spec, binding)
 		return nil
 	}
-	if err := verifyAttestation(root, target, profile, source, w.attestations); err != nil {
+	if err := verifyAttestation(root, target, check, w.attestations); err != nil {
 		return dependencyDiagnostic(importer.path, spec.line, err.Error())
 	}
 	return nil
+}
+
+func foreignEvidenceCheck(importer specFile, spec specImport, root, target, profile string, source []byte) attestation.EvidenceCheck {
+	effective := importer.caps
+	if spec.allow != nil {
+		effective &= capabilities(spec.allow)
+	}
+	var allowedCaps []string
+	if effective != 0 {
+		allowedCaps = effective.names()
+	}
+	overflow := string(importer.overflow)
+	if overflow == "" {
+		overflow = string(checkedOverflow)
+	}
+	return attestation.EvidenceCheck{
+		Core:        coreVersionID,
+		Profile:     profile,
+		SpecKeys:    attestationKeys(root, target),
+		SpecBytes:   source,
+		Overflow:    overflow,
+		AllowedCaps: allowedCaps,
+		ReadInput:   confinedInputReader(root, filepath.Dir(target)),
+	}
+}
+
+func confinedInputReader(root, specDir string) func(string) ([]byte, error) {
+	return func(rel string) ([]byte, error) {
+		if !syntax.SafePath(rel, true) {
+			return nil, fmt.Errorf("unsafe checked_input path %q", rel)
+		}
+		norm := filepath.FromSlash(strings.ReplaceAll(rel, "\\", "/"))
+		candidate := filepath.Join(root, norm)
+		if data, err := readConfinedFile(root, candidate); err == nil {
+			return data, nil
+		}
+		if specDir != root {
+			alt := filepath.Join(specDir, norm)
+			if data, err := readConfinedFile(root, alt); err == nil {
+				return data, nil
+			}
+		}
+		return nil, fmt.Errorf("checked_input %q not found in workspace", rel)
+	}
 }
 
 func (w *dependencyWorkspace) resolveForeignChildren(file specFile, root, target string) *Diagnostic {
@@ -170,15 +215,15 @@ func foreignManifest(root, dir, extension string) (PermissionAST, error) {
 func foreignProfile(path string) string {
 	switch {
 	case strings.HasSuffix(path, ".wasm.v.md"), strings.HasSuffix(path, ".trn.v.md"):
-		return "verifiedmark-wasm/0.2"
+		return "verifiedmark-wasm/0.3"
 	case strings.HasSuffix(path, ".rs.v.md"):
-		return "verifiedmark-rust/0.2"
+		return "verifiedmark-rust/0.3"
 	case strings.HasSuffix(path, ".cs.v.md"):
-		return "verifiedmark-dotnet/0.2"
+		return "verifiedmark-dotnet/0.3"
 	case strings.HasSuffix(path, ".py.v.md"):
-		return "verifiedmark-python/0.1"
-	case strings.HasSuffix(path, ".ts.v.md"):
-		return "verifiedmark-ts/0.1"
+		return "verifiedmark-python/0.2"
+	case strings.HasSuffix(path, ".ts.v.md"), strings.HasSuffix(path, ".js.v.md"):
+		return "verifiedmark-ts/0.2"
 	default:
 		return ""
 	}
@@ -201,14 +246,13 @@ func attestationKeys(root, path string) []string {
 	return keys
 }
 
-func verifyAttestation(root, path, profile string, source, bundleData []byte) error {
-	keys := attestationKeys(root, path)
+func verifyAttestation(root, path string, check attestation.EvidenceCheck, bundleData []byte) error {
 	if len(bundleData) != 0 {
 		bundle, err := attestation.ParseBundle(bundleData)
 		if err != nil {
 			return fmt.Errorf("attestation bundle for %s: %w", display(path), err)
 		}
-		matched, err := bundle.Check(profile, keys, source)
+		matched, err := bundle.CheckEvidence(check)
 		if err != nil {
 			return fmt.Errorf("attestation bundle for %s: %w", display(path), err)
 		}
@@ -220,7 +264,7 @@ func verifyAttestation(root, path, profile string, source, bundleData []byte) er
 	if err != nil {
 		return fmt.Errorf("attestation for %s: %w", display(path), err)
 	}
-	if err := attestation.Verify(data, profile, keys, source); err != nil {
+	if err := attestation.VerifyEvidence(data, check); err != nil {
 		return fmt.Errorf("attestation for %s: %w", display(path), err)
 	}
 	return nil

@@ -282,7 +282,7 @@ func coreSubsection(model *DocumentAST, fn *FunctionAST, body Section) error {
 	case strings.HasPrefix(head, "Scenario:"):
 		return coreScenario(fn, body, strings.TrimSpace(strings.TrimPrefix(head, "Scenario:")))
 	case strings.HasPrefix(head, "Fuzz"):
-		return coreFuzz(fn, body, head)
+		return coreFuzz(model, fn, body, head)
 	case strings.HasPrefix(head, "Simulate"):
 		return coreSimulate(fn, body, head)
 	default:
@@ -320,10 +320,13 @@ func coreScenario(fn *FunctionAST, body Section, label string) error {
 	return err
 }
 
-func coreFuzz(fn *FunctionAST, body Section, header string) error {
+func coreFuzz(model *DocumentAST, fn *FunctionAST, body Section, header string) error {
 	suite, err := ParseFuzz(body, header)
 	if err == nil {
 		fn.Fuzz = append(fn.Fuzz, suite.AST())
+		if suite.Runs == 1 {
+			model.singleRunFuzz = append(model.singleRunFuzz, suite)
+		}
 	}
 	return err
 }

@@ -95,13 +95,9 @@ func (a effectAnalysis) instruction(inst ssa.Instruction, fn *ssa.Function, sour
 	case *ssa.Convert:
 		return a.conversionEffect(node)
 	case *ssa.MakeInterface:
-		if boxesError(node) {
-			if !isPointerError(node.X.Type()) && !isZeroSizedStruct(node.X.Type()) && a.caps&capAlloc == 0 {
-				return &effectError{node.Pos(), fmt.Errorf("boxing non-pointer error requires alloc permission")}
-			}
-			return nil
-		}
-		return readerInterfaceEffect(node.X, node.Pos())
+		return a.makeInterfaceEffect(node)
+	case *ssa.Panic:
+		return panicEffect(node)
 	case *ssa.ChangeInterface:
 		return readerInterfaceEffect(node.X, node.Pos())
 	case *ssa.UnOp:
@@ -255,6 +251,26 @@ func (a effectAnalysis) waitGroupGoEffect(node *ssa.Call, source string) *effect
 		return &effectError{node.Pos(), fmt.Errorf("WaitGroup.Go models only static zero-argument package functions")}
 	}
 	return a.function(taskFn, source)
+}
+
+func (a effectAnalysis) makeInterfaceEffect(node *ssa.MakeInterface) *effectError {
+	if boxesError(node) {
+		if !isPointerError(node.X.Type()) && !isZeroSizedStruct(node.X.Type()) && a.caps&capAlloc == 0 {
+			return &effectError{node.Pos(), fmt.Errorf("boxing non-pointer error requires alloc permission")}
+		}
+		return nil
+	}
+	if isModeledPanicInterface(node) {
+		return nil
+	}
+	return readerInterfaceEffect(node.X, node.Pos())
+}
+
+func panicEffect(node *ssa.Panic) *effectError {
+	if isModeledPanic(node) {
+		return nil
+	}
+	return &effectError{node.Pos(), fmt.Errorf("panic must supply a modeled string fault")}
 }
 
 func readerInterfaceEffect(input ssa.Value, position token.Pos) *effectError {

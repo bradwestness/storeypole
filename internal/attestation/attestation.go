@@ -15,32 +15,58 @@ import (
 	"github.com/zeebo/blake3"
 )
 
-const reportSchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json"
+const (
+	reportV02SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json"
+	reportV03SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json"
+)
 
 //go:embed verify-report.v0.2.schema.json
-var reportSchemaJSON []byte
+var reportV02SchemaJSON []byte
 
-var attestationSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+//go:embed verify-report.v0.3.schema.json
+var reportV03SchemaJSON []byte
+
+type reportSchemas struct {
+	v02 *jsonschema.Schema
+	v03 *jsonschema.Schema
+}
+
+var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
 	compiler := jsonschema.NewCompiler()
-	document, err := jsonschema.UnmarshalJSON(bytes.NewReader(reportSchemaJSON))
+	for id, raw := range map[string][]byte{
+		reportV02SchemaID: reportV02SchemaJSON,
+		reportV03SchemaID: reportV03SchemaJSON,
+	} {
+		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
+		if err != nil {
+			return reportSchemas{}, err
+		}
+		if err := compiler.AddResource(id, document); err != nil {
+			return reportSchemas{}, err
+		}
+	}
+	v02, err := compiler.Compile(reportV02SchemaID)
 	if err != nil {
-		return nil, err
+		return reportSchemas{}, err
 	}
-	if err := compiler.AddResource(reportSchemaID, document); err != nil {
-		return nil, err
+	v03, err := compiler.Compile(reportV03SchemaID)
+	if err != nil {
+		return reportSchemas{}, err
 	}
-	return compiler.Compile(reportSchemaID)
+	return reportSchemas{v02: v02, v03: v03}, nil
 })
 
 type attestation struct {
-	Summary     attestationSummary         `json:"summary"`
-	Profile     string                     `json:"profile"`
-	Passed      bool                       `json:"passed"`
-	Stage       string                     `json:"stage"`
-	Diagnostics []attestationDiagnostic    `json:"diagnostics"`
-	Reports     []attestation              `json:"reports"`
-	Digests     map[string]string          `json:"digests"`
-	Extensions  map[string]json.RawMessage `json:"extensions"`
+	SchemaVersion string                     `json:"schema_version"`
+	Summary       attestationSummary         `json:"summary"`
+	Profile       string                     `json:"profile"`
+	Passed        bool                       `json:"passed"`
+	Stage         string                     `json:"stage"`
+	Diagnostics   []attestationDiagnostic    `json:"diagnostics"`
+	Reports       []attestation              `json:"reports"`
+	Digests       map[string]string          `json:"digests"`
+	Evidence      []evidenceRecord           `json:"evidence"`
+	Extensions    map[string]json.RawMessage `json:"extensions"`
 }
 
 type attestationSummary struct {
@@ -153,9 +179,13 @@ func parseVerificationReport(data []byte) (attestation, error) {
 	if err != nil {
 		return attestation{}, err
 	}
-	schema, err := attestationSchema()
+	schemas, err := compiledSchemas()
 	if err != nil {
 		return attestation{}, err
+	}
+	schema := schemas.v03
+	if obj, ok := document.(map[string]any); ok && obj["schema_version"] == "verifiedmark-report/0.2" {
+		schema = schemas.v02
 	}
 	if err := schema.Validate(document); err != nil {
 		return attestation{}, fmt.Errorf("invalid VerifiedMark report: %w", err)
@@ -213,8 +243,10 @@ func (r attestation) validatePass() error {
 	if !r.Passed || (r.Stage != "" && r.Stage != "ok") {
 		return fmt.Errorf("attestation reports a failed verification")
 	}
-	if partial, ok := r.Extensions["partial_conformance"]; ok && string(partial) != "false" {
-		return fmt.Errorf("attestation reports partial conformance")
+	if r.SchemaVersion == "verifiedmark-report/0.2" {
+		if partial, ok := r.Extensions["partial_conformance"]; ok && string(partial) != "false" {
+			return fmt.Errorf("attestation reports partial conformance")
+		}
 	}
 	for _, child := range r.Reports {
 		if err := child.validatePass(); err != nil {

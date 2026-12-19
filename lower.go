@@ -42,6 +42,7 @@ type lowering struct {
 	stack         map[*ssa.Function]bool
 	steps         int
 	overflow      overflowMode
+	panics        []modeledPanic
 }
 
 type frame struct {
@@ -113,6 +114,13 @@ func (l *lowering) block(f frame, block, previous *ssa.BasicBlock, path string) 
 			return l.block(f, block.Succs[0], block, path)
 		case *ssa.If:
 			return l.branch(f, node, block, path)
+		case *ssa.Panic:
+			if !isModeledPanic(node) {
+				return nil, fmt.Errorf("unsupported panic payload in %s", block.Parent())
+			}
+			fault, isConst := panicLiteral(node)
+			l.panics = append(l.panics, modeledPanic{path: path, fault: fault, isConst: isConst, pos: node.Pos()})
+			return nil, nil
 		default:
 			if err := l.assign(f, inst, block, previous, path); err != nil {
 				return nil, err

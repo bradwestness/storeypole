@@ -8,7 +8,7 @@ import (
 
 // ParseCore parses the portable Core document structure independently of Go binding.
 func ParseCore(r io.Reader) ASTReport {
-	report := ASTReport{SchemaVersion: "verifiedmark-ast/0.2", Profile: "verifiedmark-core/0.2", Diagnostics: []Diagnostic{}}
+	report := ASTReport{SchemaVersion: astSchemaVersion, Profile: coreVersionID, Diagnostics: []Diagnostic{}}
 	model, err := syntax.Parse(r)
 	if err != nil {
 		d := parseDiagnostic(err)

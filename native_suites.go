@@ -138,6 +138,7 @@ func (w *dependencyWorkspace) verifyNegativeBehavior(ctx context.Context, option
 		return d
 	}
 	run := goVerification{pkg: pkg, ir: ir, files: []specFile{file}, entries: entries, active: active}
+	w.recordCheckedFiles(file.path, pkg.GoFiles)
 	links, d := w.withWasmLinks(links, &run)
 	if d != nil {
 		return d
@@ -163,10 +164,11 @@ func (w *dependencyWorkspace) verifyNegativeBehavior(ctx context.Context, option
 	if d := checkProofBudgets([]*goVerification{&run}); d != nil {
 		return d
 	}
-	if d := run.scenarios(ctx, active, links, report); d != nil {
+	bySpec := entriesBySpec(append(slices.Clone(parent), &run))
+	if d := run.scenarios(ctx, active, links, bySpec, w.sequenceTargets, report); d != nil {
 		return d
 	}
-	verify := executableVerifier{ctx: ctx, entries: executableEntries(entries), active: active, links: links}
+	verify := executableVerifier{ctx: ctx, entries: executableEntries(entries), bySpec: bySpec, sequenceTargets: w.sequenceTargets, active: active, links: links}
 	return verify.runSimulations(entries, report)
 }
 
@@ -222,6 +224,7 @@ func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOpt
 		return d
 	}
 	run := goVerification{pkg: pkg, ir: ir, files: []specFile{file}, entries: entries, active: active}
+	w.recordCheckedFiles(file.path, []string{artifact})
 	links, d := w.withWasmLinks(links, &run)
 	if d != nil {
 		return d
@@ -242,10 +245,11 @@ func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOpt
 	if d := checkProofBudgets([]*goVerification{&run}); d != nil {
 		return d
 	}
-	if d := run.scenarios(ctx, active, links, report); d != nil {
+	bySpec := entriesBySpec(append(slices.Clone(parent), &run))
+	if d := run.scenarios(ctx, active, links, bySpec, w.sequenceTargets, report); d != nil {
 		return d
 	}
-	verify := executableVerifier{ctx: ctx, entries: executableEntries(entries), active: active, links: links}
+	verify := executableVerifier{ctx: ctx, entries: executableEntries(entries), bySpec: bySpec, sequenceTargets: w.sequenceTargets, active: active, links: links}
 	if d := verify.runSuiteFunctions(entries, report); d != nil {
 		return d
 	}

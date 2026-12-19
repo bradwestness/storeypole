@@ -38,70 +38,33 @@ func wasmArtifactPath(specPath string) string {
 	}
 }
 
-func verifyAttestationWithArtifact(root, path, profile string, source []byte, artifactPath string, artifact, bundleData []byte) error {
-	keys := attestationKeys(root, path)
-	var artifactKeys []string
-	if artifactPath != "" {
-		artifactKeys = attestationKeys(root, artifactPath)
-	}
-	if len(bundleData) != 0 {
-		bundle, err := attestation.ParseBundle(bundleData)
-		if err != nil {
-			return fmt.Errorf("attestation bundle for %s: %w", display(path), err)
-		}
-		matched, err := bundle.CheckArtifact(profile, keys, source, artifactKeys, artifact)
-		if err != nil {
-			return fmt.Errorf("attestation bundle for %s: %w", display(path), err)
-		}
-		if matched {
-			return nil
-		}
-	}
-	data, err := readConfinedFile(root, path+".verified.json")
-	if err != nil {
-		return fmt.Errorf("attestation for %s: %w", display(path), err)
-	}
-	if err := attestation.VerifyArtifact(data, profile, keys, source, artifactKeys, artifact); err != nil {
-		return fmt.Errorf("attestation for %s: %w", display(path), err)
-	}
-	return nil
-}
+var supportedWasmABIs = []string{"wasm-core-v1", "wasm-core-i64"}
 
-func resolveWasmModule(root, target, profile string, source []byte, model *syntax.DocumentAST, caps capabilitySet, bundleData []byte) (*wasmModuleBinding, error) {
+func resolveWasmModule(root, target string, check attestation.EvidenceCheck, model *syntax.DocumentAST, caps capabilitySet, mode overflowMode, bundleData []byte) (*wasmModuleBinding, error) {
 	artifactPath := wasmArtifactPath(target)
 	wasmBytes, err := readConfinedFile(root, artifactPath)
 	if err != nil {
 		return nil, fmt.Errorf("wasm artifact %s: %w", display(artifactPath), err)
 	}
-	if err := verifyAttestationWithArtifact(root, target, profile, source, artifactPath, wasmBytes, bundleData); err != nil {
+	check.RequireWasm = true
+	check.ArtifactKeys = attestationKeys(root, artifactPath)
+	check.ArtifactBytes = wasmBytes
+	check.AllowedABIs = supportedWasmABIs
+	if err := verifyAttestation(root, target, check, bundleData); err != nil {
 		return nil, err
 	}
 	mod, err := wasmexec.Decode(wasmBytes)
 	if err != nil {
 		return nil, fmt.Errorf("decode wasm artifact %s: %w", display(artifactPath), err)
 	}
-	mode := foreignOverflowMode(model, source)
+	if mode == "" {
+		mode = checkedOverflow
+	}
 	entries, err := buildWasmEntries(target, model, mod, caps, mode)
 	if err != nil {
 		return nil, err
 	}
 	return &wasmModuleBinding{specPath: target, name: model.Name, module: mod, entries: entries}, nil
-}
-
-func foreignOverflowMode(model *syntax.DocumentAST, source []byte) overflowMode {
-	switch model.Limits.Overflow {
-	case "checked":
-		return checkedOverflow
-	case "bv":
-		return bitVectorOverflow
-	case "unbounded":
-		if strings.Contains(string(source), "unbounded") {
-			return unboundedOverflow
-		}
-		return checkedOverflow
-	default:
-		return checkedOverflow
-	}
 }
 
 func buildWasmEntries(specPath string, model *syntax.DocumentAST, mod *wasmexec.Module, caps capabilitySet, mode overflowMode) (map[string]entry, error) {

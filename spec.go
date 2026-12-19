@@ -148,6 +148,21 @@ func (doc *document) checkStructure(spec specification) error {
 	if spec.kind == "interface" && len(spec.sequences) != 0 {
 		return (syntax.Line{Number: spec.sequences[0].line}).Errorf("interface sequences require an implementation")
 	}
+	return checkSpecSingleRunFuzz(spec)
+}
+
+func checkSpecSingleRunFuzz(spec specification) error {
+	constants := make(map[string]string, len(spec.constants))
+	for name, item := range spec.constants {
+		constants[name] = item.raw
+	}
+	for _, fn := range spec.functions {
+		for _, suite := range fn.workloads.fuzz {
+			if err := syntax.CheckSingleRunFuzz(suite, constants); err != nil {
+				return err
+			}
+		}
+	}
 	return nil
 }
 
