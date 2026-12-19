@@ -18,6 +18,7 @@ type enumMember struct {
 }
 
 type enumDefinition struct {
+	pkgPath string
 	name    string
 	bits    int
 	members []enumMember
@@ -37,7 +38,7 @@ func packageEnums(pkg *types.Package) map[string]*enumDefinition {
 		}
 		if named, ok := object.Type().(*types.Named); ok {
 			if sort, bits := scalarType(named); sort == integer && bits != 0 {
-				enums[name] = &enumDefinition{name: name, bits: bits}
+				enums[name] = &enumDefinition{pkgPath: pkg.Path(), name: name, bits: bits}
 			}
 		}
 	}

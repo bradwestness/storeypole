@@ -53,12 +53,13 @@ func (w *dependencyWorkspace) packages(ctx context.Context, report *Report) []*g
 			report.fail(Diagnostic{Stage: "check", Spec: display(groups[dir][0].path), Message: err.Error()})
 			return nil
 		}
-		records := packageRecords(pkg.Types)
-		if d := checkInvariants(records, groups[dir]); d != nil {
+		enums := packageEnums(pkg.Types)
+		records := packageRecords(pkg.Types, enums)
+		if d := checkInvariants(records, enums, groups[dir]); d != nil {
 			report.fail(*d)
 			return nil
 		}
-		entries, active := packageEntries(ir, groups[dir], records)
+		entries, active := packageEntries(ir, groups[dir], enums, records)
 		items = append(items, &goVerification{pkg: pkg, ir: ir, files: groups[dir], entries: entries, active: active})
 	}
 	return items

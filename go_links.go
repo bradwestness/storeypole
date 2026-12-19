@@ -1,23 +1,61 @@
 package storeypole
 
-import "golang.org/x/tools/go/ssa"
+import (
+	"go/types"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 type goSymbol struct {
 	pkg  string
 	name string
 }
 
+type allowedImport struct {
+	spec     string
+	receiver string
+}
+
 type goLinks struct {
 	targets map[goSymbol]entry
-	allowed map[string]map[string]bool
+	allowed map[string]map[allowedImport]bool
 }
 
 func (links goLinks) resolve(source string, callee *ssa.Function) (entry, bool) {
-	if callee == nil || callee.Pkg == nil || callee.Signature.Recv() != nil {
+	symbol, ok := calleeSymbol(callee)
+	if !ok {
 		return entry{}, false
 	}
-	target, known := links.targets[goSymbol{pkg: callee.Pkg.Pkg.Path(), name: callee.Name()}]
-	return target, known && links.allowed[source][target.spec]
+	target, known := links.targets[symbol]
+	if !known {
+		return entry{}, false
+	}
+	permitted := links.allowed[source]
+	if permitted[allowedImport{spec: target.spec}] {
+		return target, true
+	}
+	return target, target.receiver != "" && permitted[allowedImport{spec: target.spec, receiver: target.receiver}]
+}
+
+func calleeSymbol(callee *ssa.Function) (goSymbol, bool) {
+	if callee == nil {
+		return goSymbol{}, false
+	}
+	if recv := callee.Signature.Recv(); recv != nil {
+		ty := types.Unalias(recv.Type())
+		if ptr, ok := ty.(*types.Pointer); ok {
+			ty = types.Unalias(ptr.Elem())
+		}
+		named, ok := ty.(*types.Named)
+		if !ok || named.Obj().Pkg() == nil {
+			return goSymbol{}, false
+		}
+		return goSymbol{pkg: named.Obj().Pkg().Path(), name: named.Obj().Name() + "::" + callee.Name()}, true
+	}
+	if callee.Pkg == nil {
+		return goSymbol{}, false
+	}
+	return goSymbol{pkg: callee.Pkg.Pkg.Path(), name: callee.Name()}, true
 }
 
 func (w *dependencyWorkspace) goLinks(packages []*goVerification) goLinks {

@@ -96,3 +96,58 @@ func Advance(r *Outer) { if r.Inner.Count < 100 { r.Inner.Count++ } }
 		t.Fatalf("nested record proof failed: %+v", report)
 	}
 }
+
+func TestRecordInvariantHonorsOverflowMode(t *testing.T) {
+	requireZ3(t)
+	bvSpec := "# wrapping\n## Limits\n- Overflow: bv\n## Invariants\n- `Mask`: `Value >= 0 and (Value + 1) < 0`\n" +
+		"## Behavior\n### `Keep(m: Mask) -> Mask`\n- Returns `result.Value == 2147483647`\n" +
+		"| m | returns |\n| --- | --- |\n| Mask { Value: 2147483647 } | Mask { Value: 2147483647 } |\n"
+	bvSource := "type Mask struct { Value int32 }\nfunc Keep(m Mask) Mask { return m }"
+	if report := storeypole.Verify(t.Context(), []string{samplePackage(t, bvSpec, bvSource)}, storeypole.VerifyOptions{}); !report.Passed {
+		t.Fatalf("bv record invariant failed: %+v", report)
+	}
+
+	checkedSpec := strings.Replace(bvSpec, "Overflow: bv", "Overflow: checked", 1)
+	rejected(t, storeypole.Verify(t.Context(), []string{samplePackage(t, checkedSpec, bvSource)}, storeypole.VerifyOptions{}), "proof")
+
+	unboundedSpec := "# unbounded\n## Limits\n- Overflow: unbounded\n## Invariants\n- `Counter`: `(Value & 1) == 0`\n" +
+		"## Behavior\n### `Keep(c: Counter) -> Counter`\n- Returns `result == c`\n"
+	unboundedSource := "type Counter struct { Value int64 }\nfunc Keep(c Counter) Counter { return c }"
+	d := rejected(t, storeypole.Verify(t.Context(), []string{samplePackage(t, unboundedSpec, unboundedSource)}, storeypole.VerifyOptions{}), "check")
+	if !strings.Contains(d.Message, "bitwise") {
+		t.Fatalf("expected unbounded bitwise rejection in invariant, got %+v", d)
+	}
+}
+
+func TestRecordWithBytesAndEnumFields(t *testing.T) {
+	requireZ3(t)
+	spec := "# packet\n## Invariants\n- `Packet`: `Kind is Ready implies len(Payload) > 0`\n## Behavior\n" +
+		"### `ReadyLength(p: Packet) -> i64`\n- When `p.Kind is Ready`, returns `result > 0`\n- When `p.Kind is Idle`, returns `result == 0`\n" +
+		"| p | returns |\n| --- | --- |\n| Packet { Kind: Ready, Payload: b\"ok\" } | 2 |\n| Packet { Kind: Idle, Payload: b\"\" } | 0 |\n" +
+		"### `Clear(p: mut Packet) -> unit`\n- Returns `p.Kind is Idle`\n"
+	source := `type Status int32
+const (
+	Idle Status = iota
+	Ready
+)
+type Packet struct {
+	Kind Status
+	Payload []byte
+}
+func ReadyLength(p Packet) int64 {
+	if p.Kind == Ready {
+		return int64(len(p.Payload))
+	}
+	return 0
+}
+func Clear(p *Packet) {
+	p.Kind = Idle
+	p.Payload = nil
+}`
+	if report := storeypole.Verify(t.Context(), []string{samplePackage(t, spec, source)}, storeypole.VerifyOptions{}); !report.Passed {
+		t.Fatalf("record with bytes and enum fields failed: %+v", report)
+	}
+
+	invalidEnum := strings.Replace(source, "p.Kind = Idle", "p.Kind = 99", 1)
+	rejected(t, storeypole.Verify(t.Context(), []string{samplePackage(t, spec, invalidEnum)}, storeypole.VerifyOptions{}), "proof")
+}

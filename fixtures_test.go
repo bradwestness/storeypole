@@ -2,6 +2,8 @@ package storeypole_test
 
 import (
 	"bytes"
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,4 +55,43 @@ func TestFixtureCannotFollowSymlinkOutsideSpecDirectory(t *testing.T) {
 	if err == nil || generated.Len() != 0 {
 		t.Fatalf("expected the escaping fixture to fail before generation, got %v", err)
 	}
+}
+
+func TestCaseSupportsSeedAndStdout(t *testing.T) {
+	requireZ3(t)
+	want10 := rand.New(rand.NewPCG(42, 42^0x9e3779b97f4a7c15)).Int64N(10)
+	want5 := rand.New(rand.NewPCG(42, 42^0x9e3779b97f4a7c15)).Int64N(5)
+	spec := fmt.Sprintf("# seeded\n## Permissions\n- Only: `rng`, `io`\n## Behavior\n"+
+		"### `Roll(limit: i64) -> i64`\n- Given `limit > 0`\n- Returns `0 <= result < limit`\n\n"+
+		"#### Case: inline stdout and seed\n- `limit`: `10`\n- `seed`: `42`\n- `returns`: `%d`\n- `stdout`: `\"roll\\n\"`\n\n"+
+		"#### Case: fenced stdout\n- `limit`: `5`\n- `seed`: `42`\n- `returns`: `%d`\n- `stdout`:\n~~~text\nroll\n~~~\n", want10, want5)
+	source := `import (
+	"math/rand/v2"
+	"os"
+)
+func Roll(limit int64) int64 {
+	_, _ = os.Stdout.WriteString("roll")
+	if limit > 5 {
+		_, _ = os.Stdout.WriteString("\n")
+	}
+	return rand.Int64N(limit)
+}`
+	dir := samplePackage(t, spec, source)
+	ast := storeypole.ParseGoFile(filepath.Join(dir, "sample.go.v.md"))
+	if !ast.Passed || len(ast.Spec.Functions[0].Cases) != 2 || ast.Spec.Functions[0].Cases[0].Bindings["seed"] != "42" {
+		t.Fatalf("unexpected case AST: %+v", ast)
+	}
+	var out bytes.Buffer
+	if err := storeypole.GenerateFile(&out, "sample", filepath.Join(dir, "sample.go.v.md")); err == nil || !strings.Contains(err.Error(), "verify") {
+		t.Fatalf("expected generate to reject seeded/stdout case, got %v", err)
+	}
+	if report := storeypole.Verify(t.Context(), []string{dir}, storeypole.VerifyOptions{}); !report.Passed || report.Summary.Examples != 2 {
+		t.Fatalf("case seed/stdout verification failed: %+v", report)
+	}
+
+	wrongStdout := strings.Replace(spec, `"roll\n"`, `"wrong\n"`, 1)
+	rejected(t, storeypole.Verify(t.Context(), []string{samplePackage(t, wrongStdout, source)}, storeypole.VerifyOptions{}), "scenario")
+
+	badSeed := strings.Replace(spec, "- `seed`: `42`", "- `seed`: `-1`", 1)
+	rejected(t, storeypole.Verify(t.Context(), []string{samplePackage(t, badSeed, source)}, storeypole.VerifyOptions{}), "parse")
 }

@@ -19,6 +19,14 @@ type concreteRecordAddress struct {
 	indices []int
 }
 
+type concreteErrorPointer struct {
+	nonNil bool
+}
+
+type concreteErrorValue struct{}
+
+type concreteErrorField struct{}
+
 func initialRecord(model *recordDefinition) concreteRecord {
 	record := concreteRecord{model: model}
 	for _, field := range model.fields {
@@ -30,10 +38,13 @@ func initialRecord(model *recordDefinition) concreteRecord {
 			value = concreteBool(false)
 		case textSort:
 			value = concreteValue{data: ""}
+		case bytesSort:
+			value = concreteValue{data: []byte(nil)}
 		case floating:
 			value = concreteValue{data: float64(0)}
 		default:
 			value = concreteInt(0, field.bits)
+			value.enum = field.enum
 		}
 		record.fields = append(record.fields, value)
 	}
@@ -64,24 +75,12 @@ func (r concreteRecord) report() map[string]any {
 }
 
 func (r concreteRecord) invariants() error {
+	if err := r.checkEnumFields(); err != nil {
+		return err
+	}
 	for _, invariant := range r.model.invariants {
-		names, err := executableNames(entry{function: function{constants: invariant.constants}})
-		if err != nil {
+		if err := r.checkInvariant(invariant); err != nil {
 			return err
-		}
-		for i, field := range r.model.fields {
-			names[field.name] = r.fields[i]
-		}
-		node, err := syntax.ParseExpr(invariant.expr)
-		if err != nil {
-			return err
-		}
-		valid, err := (concreteScope{names: names}).boolean(node)
-		if err != nil {
-			return err
-		}
-		if !valid {
-			return fmt.Errorf("%s violates invariant %q", r.model.name, invariant.expr)
 		}
 	}
 	for _, value := range r.fields {
@@ -90,6 +89,41 @@ func (r concreteRecord) invariants() error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+func (r concreteRecord) checkEnumFields() error {
+	for i, field := range r.model.fields {
+		if field.enum == nil {
+			continue
+		}
+		n, ok := concreteInt64(r.fields[i])
+		if !ok || field.enum.nameOf(n) == "" {
+			return fmt.Errorf("%s.%s must be a declared member of %s", r.model.name, field.name, field.enum.name)
+		}
+	}
+	return nil
+}
+
+func (r concreteRecord) checkInvariant(invariant recordInvariant) error {
+	names, err := executableNames(entry{function: function{constants: invariant.constants, enums: invariant.enums}})
+	if err != nil {
+		return err
+	}
+	for i, field := range r.model.fields {
+		names[field.name] = r.fields[i]
+	}
+	node, err := syntax.ParseExpr(invariant.expr)
+	if err != nil {
+		return err
+	}
+	valid, err := (concreteScope{names: names, overflow: invariant.overflow}).boolean(node)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return fmt.Errorf("%s violates invariant %q", r.model.name, invariant.expr)
 	}
 	return nil
 }
@@ -113,13 +147,7 @@ func (s concreteScope) recordLiteral(name string, args []*syntax.Expr) (concrete
 		if err != nil {
 			return concreteValue{}, err
 		}
-		if nested := model.fields[index].nested; nested != nil {
-			if record, ok := value.data.(concreteRecord); !ok || record.model != nested {
-				return concreteValue{}, fmt.Errorf("expected nested Go record %s", nested.name)
-			}
-		} else {
-			value, err = concreteAsType(value, model.fields[index].goType)
-		}
+		value, err = concreteRecordFieldValue(value, model.fields[index])
 		if err != nil {
 			return concreteValue{}, err
 		}
@@ -128,13 +156,38 @@ func (s concreteScope) recordLiteral(name string, args []*syntax.Expr) (concrete
 	return concreteValue{data: record}, nil
 }
 
+func concreteRecordFieldValue(value concreteValue, field recordField) (concreteValue, error) {
+	if field.nested != nil {
+		if record, ok := value.data.(concreteRecord); !ok || record.model != field.nested {
+			return concreteValue{}, fmt.Errorf("expected nested Go record %s", field.nested.name)
+		}
+		return value, nil
+	}
+	if field.enum != nil {
+		n, ok := concreteInt64(value)
+		if !ok || field.enum.nameOf(n) == "" {
+			return concreteValue{}, fmt.Errorf("expected an enumerated member of %s", field.enum.name)
+		}
+		typed := concreteInt(n, field.enum.bits)
+		typed.enum = field.enum
+		return typed, nil
+	}
+	return concreteAsType(value, field.goType)
+}
+
 func (r *concreteRun) allocRecord(node *ssa.Alloc) (concreteValue, error) {
+	if isPointerError(node.Type()) {
+		return concreteValue{data: concreteErrorPointer{nonNil: true}}, nil
+	}
 	pointer, ok := node.Type().Underlying().(*types.Pointer)
-	if !ok || node.Heap {
+	if !ok {
 		return concreteValue{}, fmt.Errorf("unsupported Go record allocation")
 	}
 	record := recordForType(r.entries, pointer.Elem())
 	if record == nil {
+		if !node.Heap && implementsError(pointer.Elem()) {
+			return concreteValue{data: concreteErrorValue{}}, nil
+		}
 		return concreteValue{}, fmt.Errorf("unsupported Go record type %s", pointer.Elem())
 	}
 	data := initialRecord(record)
@@ -149,6 +202,9 @@ func (f concreteFrame) storeRecord(node *ssa.Store) error {
 	destination, err := f.value(node.Addr)
 	if err != nil {
 		return err
+	}
+	if _, ok := destination.data.(concreteErrorField); ok {
+		return nil
 	}
 	pointer, ok := destination.data.(concreteRecordAddress)
 	if !ok {
@@ -168,6 +224,9 @@ func (f concreteFrame) storeRecord(node *ssa.Store) error {
 
 func concreteRecordSet(base concreteValue, indices []int, value concreteValue) (concreteValue, error) {
 	if len(indices) == 0 {
+		if value.enum == nil {
+			value.enum = base.enum
+		}
 		return value, nil
 	}
 	record, ok := base.data.(concreteRecord)
@@ -200,7 +259,10 @@ func (f concreteFrame) recordField(value ssa.Value, index int, address bool) (co
 		return concreteValue{}, fmt.Errorf("HTTP response is nil")
 	}
 	if address {
-		if pointer, ok := source.data.(concreteRecordAddress); ok {
+		switch pointer := source.data.(type) {
+		case concreteErrorPointer, concreteErrorValue:
+			return concreteValue{data: concreteErrorField{}}, nil
+		case concreteRecordAddress:
 			indices := append(slices.Clone(pointer.indices), index)
 			return concreteValue{data: concreteRecordAddress{record: pointer.record, indices: indices}}, nil
 		}

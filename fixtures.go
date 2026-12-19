@@ -1,6 +1,8 @@
 package storeypole
 
 import (
+	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -14,18 +16,23 @@ import (
 type fixtureReader func(string) ([]byte, error)
 
 func readGoSpec(path string) (specification, error) {
+	spec, _, err := readGoSpecWithDigest(path)
+	return spec, err
+}
+
+func readGoSpecWithDigest(path string) (specification, string, error) {
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
-		return specification{}, err
+		return specification{}, "", err
 	}
 	defer func() { _ = root.Close() }()
-	input, err := root.Open(filepath.Base(path))
+	source, err := root.ReadFile(filepath.Base(path))
 	if err != nil {
-		return specification{}, err
+		return specification{}, "", err
 	}
-	defer func() { _ = input.Close() }()
+	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(source))
 	cache := make(map[string][]byte)
-	return parseGoSpec(input, func(name string) ([]byte, error) {
+	spec, err := parseGoSpec(bytes.NewReader(source), func(name string) ([]byte, error) {
 		if data, found := cache[name]; found {
 			return data, nil
 		}
@@ -42,6 +49,7 @@ func readGoSpec(path string) (specification, error) {
 		}
 		return data, err
 	})
+	return spec, digest, err
 }
 
 func fixturePath(cell string) (string, bool) {

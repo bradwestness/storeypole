@@ -59,17 +59,42 @@ type attestationDiagnostic struct {
 	EndLine  int    `json:"end_line"`
 }
 
+// Bundle is a validated passing VerifiedMark report or federated workspace report.
+type Bundle struct {
+	report attestation
+}
+
+// ParseBundle validates data as a passing VerifiedMark v0.2 attestation bundle.
+func ParseBundle(data []byte) (Bundle, error) {
+	report, err := parseVerificationReport(data)
+	if err != nil {
+		return Bundle{}, err
+	}
+	if err := report.validatePass(); err != nil {
+		return Bundle{}, err
+	}
+	return Bundle{report: report}, nil
+}
+
+// Check looks up source under profile and paths in order of preference.
+// It reports (true, nil) on a matching digest, (false, err) when a matching key
+// has a mismatched digest, and (false, nil) when none of paths are present.
+func (b Bundle) Check(profile string, paths []string, source []byte) (bool, error) {
+	return b.report.check(profile, paths, source)
+}
+
 // Verify checks that data attests to source under profile and one of the
 // supplied report paths, in order of preference.
 func Verify(data []byte, profile string, paths []string, source []byte) error {
-	report, err := parseVerificationReport(data)
+	bundle, err := ParseBundle(data)
 	if err != nil {
 		return err
 	}
-	if err := report.validatePass(); err != nil {
+	matched, err := bundle.Check(profile, paths, source)
+	if err != nil {
 		return err
 	}
-	if !report.includes(profile, paths, source) {
+	if !matched {
 		return fmt.Errorf("attestation has no matching %s content digest", profile)
 	}
 	return nil
@@ -151,20 +176,24 @@ func (r attestation) validatePass() error {
 	return nil
 }
 
-func (r attestation) includes(profile string, keys []string, source []byte) bool {
+func (r attestation) check(profile string, keys []string, source []byte) (bool, error) {
 	if r.Profile == profile {
 		for _, key := range keys {
 			if digest, known := r.Digests[key]; known {
-				return matchesDigest(digest, source)
+				if matchesDigest(digest, source) {
+					return true, nil
+				}
+				return false, fmt.Errorf("attestation digest mismatch for %s (%s)", key, profile)
 			}
 		}
 	}
 	for _, child := range r.Reports {
-		if child.includes(profile, keys, source) {
-			return true
+		matched, err := child.check(profile, keys, source)
+		if err != nil || matched {
+			return matched, err
 		}
 	}
-	return false
+	return false, nil
 }
 
 func matchesDigest(digest string, source []byte) bool {

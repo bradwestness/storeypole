@@ -120,12 +120,13 @@ func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOpt
 	if err != nil {
 		return suiteDiagnostic(file, "check", err.Error())
 	}
-	records := packageRecords(pkg.Types)
-	if d := checkInvariants(records, []specFile{file}); d != nil {
+	enums := packageEnums(pkg.Types)
+	records := packageRecords(pkg.Types, enums)
+	if d := checkInvariants(records, enums, []specFile{file}); d != nil {
 		return d
 	}
-	entries, active := packageEntries(ir, []specFile{file}, records)
-	if d := linkSuiteSources(pkg, ir, active, records, parent); d != nil {
+	entries, active := packageEntries(ir, []specFile{file}, enums, records)
+	if d := linkSuiteSources(pkg, ir, active, enums, records, parent); d != nil {
 		return d
 	}
 	if d := checkCapabilities(pkg, ir, []specFile{file}, active, links); d != nil {
@@ -155,16 +156,16 @@ func (w *dependencyWorkspace) verifySuite(ctx context.Context, options VerifyOpt
 	return verify.runSimulations(entries, report)
 }
 
-func linkSuiteSources(pkg *packages.Package, ir *ssa.Package, active map[*ssa.Function]entry, records map[string]*recordDefinition, parent []*goVerification) *Diagnostic {
+func linkSuiteSources(pkg *packages.Package, ir *ssa.Package, active map[*ssa.Function]entry, enums map[string]*enumDefinition, records map[string]*recordDefinition, parent []*goVerification) *Diagnostic {
 	for fn, e := range allActiveEntries(parent) {
 		active[fn] = e
 	}
 	for _, production := range parent {
 		if production.pkg.PkgPath == pkg.PkgPath {
-			if d := checkInvariants(records, production.files); d != nil {
+			if d := checkInvariants(records, enums, production.files); d != nil {
 				return d
 			}
-			_, copied := packageEntries(ir, production.files, records)
+			_, copied := packageEntries(ir, production.files, enums, records)
 			for fn, e := range copied {
 				active[fn] = e
 			}

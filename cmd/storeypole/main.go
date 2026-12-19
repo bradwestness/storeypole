@@ -18,7 +18,7 @@ import (
 	"github.com/bradwestness/storeypole/internal/specfile"
 )
 
-const usage = "usage: storeypole generate [-check] <file.go.v.md>\n       storeypole parse [-json] <file.v.md>\n       storeypole verify [-json] [-z3 path] <file.go.v.md | directory>..."
+const usage = "usage: storeypole generate [-check] <file.go.v.md>\n       storeypole parse [-json] <file.v.md>\n       storeypole verify [-json] [-z3 path] [-attestations file] <file.go.v.md | directory>..."
 
 // Usage errors include the literal command synopsis, including its variadic argument.
 var errUsage = errors.New(usage) //nolint:staticcheck // ST1005 is intended for prose errors.
@@ -121,6 +121,7 @@ func verify(args []string, stdout, stderr io.Writer) error {
 	}
 	asJSON := flags.Bool("json", false, "write a VerifiedMark v0.2 JSON report")
 	z3 := flags.String("z3", "z3", "Z3 executable or absolute path")
+	attestations := flags.String("attestations", "", "optional VerifiedMark v0.2 attestation bundle file")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return nil
@@ -130,7 +131,7 @@ func verify(args []string, stdout, stderr io.Writer) error {
 	if flags.NArg() == 0 {
 		return errUsage
 	}
-	report := storeypole.Verify(context.Background(), flags.Args(), storeypole.VerifyOptions{Z3: *z3})
+	report := storeypole.Verify(context.Background(), flags.Args(), storeypole.VerifyOptions{Z3: *z3, Attestations: *attestations})
 	if *asJSON {
 		encoder := json.NewEncoder(stdout)
 		encoder.SetIndent("", "  ")

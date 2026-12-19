@@ -60,6 +60,8 @@ func (l *lowering) unary(f frame, node *ssa.UnOp, path string) (term, error) {
 			return term{code: value.code, sort: integer}, nil
 		case readerPointer:
 			return term{code: value.code, sort: readerHandle}, nil
+		case errorValuePointer:
+			return term{code: "true", sort: errorValue}, nil
 		}
 	}
 	if node.Op == token.SUB && value.sort == floating {
@@ -203,7 +205,10 @@ func signedBounds(bits int) (string, string) {
 }
 
 func (f frame) boxInterface(node *ssa.MakeInterface) (term, error) {
-	if boxesTypedNilError(node) {
+	if boxesError(node) {
+		if _, err := f.value(node.X); err != nil {
+			return term{}, err
+		}
 		return term{code: "true", sort: failure}, nil
 	}
 	return f.readerInterface(node.X)

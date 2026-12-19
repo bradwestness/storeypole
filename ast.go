@@ -207,9 +207,15 @@ func renderFunction(fn function) FunctionAST {
 	headers, _ := tableColumns(fn)
 	for _, row := range fn.rows {
 		if row.label != "" {
-			bindings := make(map[string]string, len(headers))
+			bindings := make(map[string]string, len(headers)+2)
 			for i, header := range headers {
 				bindings[header] = row.raw[i]
+			}
+			if row.seed != nil {
+				bindings["seed"] = strconv.FormatUint(*row.seed, 10)
+			}
+			if row.stdout != nil {
+				bindings["stdout"] = strconv.Quote(*row.stdout)
 			}
 			model.Cases = append(model.Cases, CaseAST{Label: row.label, Bindings: bindings})
 			continue

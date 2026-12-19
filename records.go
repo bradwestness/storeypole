@@ -12,6 +12,7 @@ import (
 
 type recordField struct {
 	nested *recordDefinition
+	enum   *enumDefinition
 	name   string
 	kind   sort
 	bits   int
@@ -30,7 +31,9 @@ type recordInvariant struct {
 	expr      string
 	line      int
 	path      string
+	overflow  overflowMode
 	constants map[string]specConstant
+	enums     map[string]*enumDefinition
 }
 
 func (r *recordDefinition) index(name string) int {
@@ -40,7 +43,7 @@ func (r *recordDefinition) index(name string) int {
 	return slices.IndexFunc(r.fields, func(f recordField) bool { return f.name == name })
 }
 
-func packageRecords(pkg *types.Package) map[string]*recordDefinition {
+func packageRecords(pkg *types.Package, enums map[string]*enumDefinition) map[string]*recordDefinition {
 	records := make(map[string]*recordDefinition)
 	cache := make(map[*types.Named]*recordDefinition)
 	for _, name := range pkg.Scope().Names() {
@@ -49,7 +52,7 @@ func packageRecords(pkg *types.Package) map[string]*recordDefinition {
 			continue
 		}
 		if named, ok := types.Unalias(object.Type()).(*types.Named); ok {
-			if model := describeRecord(named, cache); model != nil {
+			if model := describeRecord(named, enums, cache); model != nil {
 				records[name] = model
 			}
 		}
@@ -57,7 +60,7 @@ func packageRecords(pkg *types.Package) map[string]*recordDefinition {
 	return records
 }
 
-func describeRecord(named *types.Named, cache map[*types.Named]*recordDefinition) *recordDefinition {
+func describeRecord(named *types.Named, enums map[string]*enumDefinition, cache map[*types.Named]*recordDefinition) *recordDefinition {
 	if record, known := cache[named]; known {
 		return record
 	}
@@ -68,7 +71,7 @@ func describeRecord(named *types.Named, cache map[*types.Named]*recordDefinition
 	}
 	record := &recordDefinition{goType: named, name: named.Obj().Name()}
 	for field := range data.Fields() {
-		model, valid := describeRecordField(field, cache)
+		model, valid := describeRecordField(field, enums, cache)
 		if !valid {
 			return nil
 		}
@@ -78,18 +81,28 @@ func describeRecord(named *types.Named, cache map[*types.Named]*recordDefinition
 	return record
 }
 
-func describeRecordField(field *types.Var, cache map[*types.Named]*recordDefinition) (recordField, bool) {
+func describeRecordField(field *types.Var, enums map[string]*enumDefinition, cache map[*types.Named]*recordDefinition) (recordField, bool) {
 	kind, bits := scalarType(field.Type())
 	model := recordField{name: field.Name(), kind: kind, bits: bits, goType: recordFieldType(kind, bits)}
-	if kind == recordSort {
-		if named, ok := types.Unalias(field.Type()).(*types.Named); ok {
-			model.nested = describeRecord(named, cache)
-			if model.nested != nil {
-				model.goType = model.nested.name
-			}
-		}
+	if named, ok := types.Unalias(field.Type()).(*types.Named); ok {
+		attachNamedRecordField(&model, named, enums, cache)
 	}
 	return model, model.goType != "" && field.Name() != "_"
+}
+
+func attachNamedRecordField(model *recordField, named *types.Named, enums map[string]*enumDefinition, cache map[*types.Named]*recordDefinition) {
+	if model.kind == recordSort {
+		model.nested = describeRecord(named, enums, cache)
+		if model.nested != nil {
+			model.goType = model.nested.name
+		}
+		return
+	}
+	if model.kind == integer && model.bits != 0 && named.Obj().Pkg() != nil {
+		if enum := enums[named.Obj().Name()]; enum != nil && enum.valid() && enum.pkgPath == named.Obj().Pkg().Path() {
+			model.enum, model.goType = enum, enum.name
+		}
+	}
 }
 
 func recordFieldType(kind sort, bits int) string {
@@ -107,6 +120,8 @@ func recordFieldType(kind sort, bits int) string {
 		return "float64"
 	case textSort:
 		return "string"
+	case bytesSort:
+		return "[]byte"
 	}
 	return ""
 }
@@ -133,7 +148,7 @@ func (d *document) recordInvariants(spec *specification) error {
 	return nil
 }
 
-func checkInvariants(records map[string]*recordDefinition, files []specFile) *Diagnostic {
+func checkInvariants(records map[string]*recordDefinition, enums map[string]*enumDefinition, files []specFile) *Diagnostic {
 	for _, file := range files {
 		for _, annotation := range file.spec.invariants {
 			record := records[annotation.name]
@@ -141,7 +156,7 @@ func checkInvariants(records map[string]*recordDefinition, files []specFile) *Di
 				return &Diagnostic{Stage: "check", Spec: display(file.path), Line: annotation.line,
 					Message: fmt.Sprintf("invariant requires a declared nonempty supported struct, got %s", annotation.name)}
 			}
-			annotation.path, annotation.constants = file.path, file.spec.constants
+			annotation.path, annotation.constants, annotation.overflow, annotation.enums = file.path, file.spec.constants, file.overflow, enums
 			if _, err := annotation.compile(record.input("field")); err != nil {
 				return &Diagnostic{Stage: "check", Spec: display(file.path), Line: annotation.line, Message: err.Error()}
 			}
@@ -152,11 +167,15 @@ func checkInvariants(records map[string]*recordDefinition, files []specFile) *Di
 }
 
 func (invariant recordInvariant) compile(value term) (string, error) {
-	names := contractNames(function{constants: invariant.constants}, nil)
+	names := contractNames(function{constants: invariant.constants, enums: invariant.enums}, nil)
 	for i, field := range value.record.fields {
 		names[field.name] = value.fields[i]
 	}
-	claim, err := (contractScope{names: names, overflow: checkedOverflow}).predicate(invariant.expr)
+	mode := invariant.overflow
+	if mode == "" {
+		mode = checkedOverflow
+	}
+	claim, err := (contractScope{names: names, overflow: mode}).predicate(invariant.expr)
 	if err != nil {
 		return "", fmt.Errorf("invariant on %s: %w", invariant.name, err)
 	}
@@ -167,7 +186,7 @@ func (record *recordDefinition) input(prefix string) term {
 	value := term{sort: recordSort, record: record}
 	for i, field := range record.fields {
 		name := prefix + "f" + strconv.Itoa(i)
-		item := term{code: name, sort: field.kind, bits: field.bits}
+		item := term{code: name, sort: field.kind, bits: field.bits, enum: field.enum}
 		if field.nested != nil {
 			item = field.nested.input(name)
 		}
@@ -188,7 +207,10 @@ func recordConditions(value term) ([]string, error) {
 		}
 		conditions = append(conditions, claim)
 	}
-	for _, nested := range value.fields {
+	for i, nested := range value.fields {
+		if enum := value.record.fields[i].enum; enum != nil {
+			conditions = append(conditions, enum.domain(nested.code))
+		}
 		inherited, err := recordConditions(nested)
 		if err != nil {
 			return nil, err
@@ -230,6 +252,11 @@ func scalarLiteralCode(node *syntax.Expr) (string, bool) {
 	case "name":
 		return node.Text, tokenLiteralName(node.Text)
 	case "literal":
+		if strings.HasPrefix(node.Text, "b\"") {
+			if text, ok := bytesValue(node.Text); ok {
+				return bytesGoLiteral(text), true
+			}
+		}
 		if text, ok := syntax.DecodeString(node.Text); ok {
 			return strconv.Quote(text), true
 		}
