@@ -175,6 +175,8 @@ func (s concreteScope) scenarioAssertion(current invocation, expr string) (bool,
 	actual := invocationValue(current)
 	if target == "stdout" {
 		actual = concreteValue{data: current.stdout}
+	} else if target == "stderr" {
+		actual = concreteValue{data: current.stderr}
 	}
 	if operator == "contains" {
 		switch value := actual.data.(type) {

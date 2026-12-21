@@ -18,6 +18,7 @@ import (
 const (
 	reportV02SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json"
 	reportV03SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json"
+	reportV04SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.4.schema.json"
 )
 
 //go:embed verify-report.v0.2.schema.json
@@ -26,9 +27,13 @@ var reportV02SchemaJSON []byte
 //go:embed verify-report.v0.3.schema.json
 var reportV03SchemaJSON []byte
 
+//go:embed verify-report.v0.4.schema.json
+var reportV04SchemaJSON []byte
+
 type reportSchemas struct {
 	v02 *jsonschema.Schema
 	v03 *jsonschema.Schema
+	v04 *jsonschema.Schema
 }
 
 var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
@@ -36,6 +41,7 @@ var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
 	for id, raw := range map[string][]byte{
 		reportV02SchemaID: reportV02SchemaJSON,
 		reportV03SchemaID: reportV03SchemaJSON,
+		reportV04SchemaID: reportV04SchemaJSON,
 	} {
 		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 		if err != nil {
@@ -53,7 +59,11 @@ var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
 	if err != nil {
 		return reportSchemas{}, err
 	}
-	return reportSchemas{v02: v02, v03: v03}, nil
+	v04, err := compiler.Compile(reportV04SchemaID)
+	if err != nil {
+		return reportSchemas{}, err
+	}
+	return reportSchemas{v02: v02, v03: v03, v04: v04}, nil
 })
 
 type attestation struct {
@@ -184,8 +194,13 @@ func parseVerificationReport(data []byte) (attestation, error) {
 		return attestation{}, err
 	}
 	schema := schemas.v03
-	if obj, ok := document.(map[string]any); ok && obj["schema_version"] == "verifiedmark-report/0.2" {
-		schema = schemas.v02
+	if obj, ok := document.(map[string]any); ok {
+		switch obj["schema_version"] {
+		case "verifiedmark-report/0.2":
+			schema = schemas.v02
+		case "verifiedmark-report/0.4":
+			schema = schemas.v04
+		}
 	}
 	if err := schema.Validate(document); err != nil {
 		return attestation{}, fmt.Errorf("invalid VerifiedMark report: %w", err)

@@ -64,7 +64,7 @@ func (w *dependencyWorkspace) loadForeignSpec(importer specFile, spec specImport
 
 func (w *dependencyWorkspace) verifyForeignAttestation(importer specFile, spec specImport, root, target, profile string, source []byte, model *syntax.DocumentAST, caps capabilitySet) *Diagnostic {
 	check := foreignEvidenceCheck(importer, spec, root, target, profile, source)
-	if profile == "verifiedmark-wasm/0.3" {
+	if strings.HasPrefix(profile, "verifiedmark-wasm/") {
 		binding, err := resolveWasmModule(root, target, check, model, caps, importer.overflow, w.attestations)
 		if err != nil {
 			return dependencyDiagnostic(importer.path, spec.line, err.Error())
@@ -215,15 +215,15 @@ func foreignManifest(root, dir, extension string) (PermissionAST, error) {
 func foreignProfile(path string) string {
 	switch {
 	case strings.HasSuffix(path, ".wasm.v.md"), strings.HasSuffix(path, ".trn.v.md"):
-		return "verifiedmark-wasm/0.3"
+		return "verifiedmark-wasm/"
 	case strings.HasSuffix(path, ".rs.v.md"):
-		return "verifiedmark-rust/0.3"
+		return "verifiedmark-rust/"
 	case strings.HasSuffix(path, ".cs.v.md"):
-		return "verifiedmark-dotnet/0.3"
+		return "verifiedmark-dotnet/"
 	case strings.HasSuffix(path, ".py.v.md"):
-		return "verifiedmark-python/0.2"
+		return "verifiedmark-python/"
 	case strings.HasSuffix(path, ".ts.v.md"), strings.HasSuffix(path, ".js.v.md"):
-		return "verifiedmark-ts/0.2"
+		return "verifiedmark-ts/"
 	default:
 		return ""
 	}

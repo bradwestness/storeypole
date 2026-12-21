@@ -31,7 +31,9 @@ type virtualHost struct {
 	requests    map[httpKey][]string
 	netFixtures map[netKey]netFixture
 	netCalls    map[netKey][]string
+	stdin       string
 	stdout      strings.Builder
+	stderr      strings.Builder
 }
 
 func newVirtualHost(seed uint64) *virtualHost {
@@ -97,6 +99,9 @@ func (h *virtualHost) setup(expr string) error {
 	}
 	value = strings.TrimSpace(value)
 	switch strings.TrimSpace(name) {
+	case "stdin":
+		h.stdin = scenarioText(value)
+		return nil
 	case "clock":
 		clock, err := time.Parse(time.RFC3339Nano, scenarioText(value))
 		h.clock = clock

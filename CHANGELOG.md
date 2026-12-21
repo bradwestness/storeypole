@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Target VerifiedMark Core `0.4` (`verifiedmark-core/0.4`, `verifiedmark-report/0.4`, `verifiedmark-ast/0.4`) and Go Profile `0.3` (`verifiedmark-go/0.3`).
+- Support dedicated `proc` capability in `## Permissions` (`#94`) and `capProc` capability tracking.
+- Support optional `stdin` and `stderr` across inline example tables, `#### Case:`, `#### Scenario:`, and `virtualHost` (`#93`).
+- Enforce Core `0.4` parse-time validation for `#### Case:` `returns` vs `returns.<field>` mutual exclusion and `after <param>` parameter validation (`#95`), plus `#### Scenario:` `fs dir`, `proc` call-count, and inbound `http response status == <100..=599>` clauses (`#96`), while preserving strict `## Expect Failure` stage checks (`#97`).
+- Embed `verify-report.v0.4.schema.json` and accept both `verifiedmark-report/0.4` (`verifiedmark-core/0.4`) and `verifiedmark-report/0.3` (`verifiedmark-core/0.3`) foreign federation receipts.
+- Sync `testdata/verifiedmark/` schemas and conformance fixtures (`13_*`, `30..34_*`, `valid_v04_federation_evidence.json`) and update CI/release workflows to pin `e5325fec` with `check-shared-execution.py --probe-04 go`.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added

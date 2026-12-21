@@ -51,7 +51,7 @@ func Capabilities(value string) ([]string, bool) {
 	var result []string
 	for _, cap := range strings.Split(value, ",") {
 		cap = UnwrapCode(cap)
-		if !slices.Contains([]string{"pure", "alloc", "io", "clock", "rng", "async", "fs", "http", "db", "net"}, cap) {
+		if !slices.Contains([]string{"pure", "alloc", "io", "clock", "rng", "async", "fs", "http", "db", "net", "proc"}, cap) {
 			return nil, false
 		}
 		result = append(result, cap)

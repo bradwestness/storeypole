@@ -3,10 +3,10 @@ package storeypole
 import "runtime/debug"
 
 const (
-	coreVersionID       = "verifiedmark-core/0.3"
-	goProfileID         = "verifiedmark-go/0.2"
-	reportSchemaVersion = "verifiedmark-report/0.3"
-	astSchemaVersion    = "verifiedmark-ast/0.3"
+	coreVersionID       = "verifiedmark-core/0.4"
+	goProfileID         = "verifiedmark-go/0.3"
+	reportSchemaVersion = "verifiedmark-report/0.4"
+	astSchemaVersion    = "verifiedmark-ast/0.4"
 )
 
 var toolVersion = moduleVersion()

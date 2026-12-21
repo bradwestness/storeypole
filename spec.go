@@ -27,7 +27,9 @@ type parameter struct {
 
 type example struct {
 	seed    *uint64
+	stdin   *string
 	stdout  *string
+	stderr  *string
 	headers []string
 	source  []string
 	line    int

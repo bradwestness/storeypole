@@ -45,7 +45,7 @@ func exampleIndices(headers, names []string) (map[string]int, bool) {
 	index := make(map[string]int, len(headers))
 	for i, header := range headers {
 		name := syntax.UnwrapCode(header)
-		if _, duplicate := index[name]; duplicate || (!slices.Contains(names, name) && name != "seed" && name != "stdout") {
+		if _, duplicate := index[name]; duplicate || (!slices.Contains(names, name) && name != "seed" && name != "stdin" && name != "stdout" && name != "stderr") {
 			return nil, false
 		}
 		headers[i], index[name] = name, i
@@ -104,17 +104,22 @@ func (d *document) exampleMetadata(row *example, index map[string]int, source []
 		seed := uint64(n)
 		row.seed = &seed
 	}
-	if i, has := index["stdout"]; has {
-		text := exampleConstant(source[i], "string", constants)
-		literal, err := d.exampleLiteral(text, "string")
-		if err != nil {
-			return err
+	for _, field := range []struct {
+		key  string
+		dest **string
+	}{{"stdin", &row.stdin}, {"stdout", &row.stdout}, {"stderr", &row.stderr}} {
+		if i, has := index[field.key]; has {
+			text := exampleConstant(source[i], "string", constants)
+			literal, err := d.exampleLiteral(text, "string")
+			if err != nil {
+				return err
+			}
+			value, err := strconv.Unquote(literal)
+			if err != nil {
+				return err
+			}
+			*field.dest = &value
 		}
-		value, err := strconv.Unquote(literal)
-		if err != nil {
-			return err
-		}
-		row.stdout = &value
 	}
 	return nil
 }

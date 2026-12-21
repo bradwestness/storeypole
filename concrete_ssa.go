@@ -33,6 +33,7 @@ type invocation struct {
 	inputs       map[string]any
 	output       []concreteValue
 	stdout       string
+	stderr       string
 	httpCounts   map[httpKey]int
 	fault        string
 	faultSettled bool
@@ -55,6 +56,7 @@ func (r *concreteRun) invoke(e entry, args []concreteValue) (invocation, error) 
 		current.inputs[p.name], args[i] = value.report(), value
 	}
 	start := r.environment.stdout.Len()
+	stderrStart := r.environment.stderr.Len()
 	beforeHTTP := r.environment.httpCounts()
 	values, err := r.function(e.impl, args, e.overflow)
 	if len(values) != 0 {
@@ -62,6 +64,7 @@ func (r *concreteRun) invoke(e entry, args []concreteValue) (invocation, error) 
 	}
 	current.output = values
 	current.stdout = r.environment.stdout.String()[start:]
+	current.stderr = r.environment.stderr.String()[stderrStart:]
 	current.httpCounts = r.environment.httpDelta(beforeHTTP)
 	var faultErr modeledFaultError
 	if errors.As(err, &faultErr) {
