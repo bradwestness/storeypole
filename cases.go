@@ -42,7 +42,7 @@ func (d *document) caseEntry(row *example, fn function, columns map[string]int, 
 		return d.errorf("expected a scalar case binding, got %q", d.peek())
 	}
 	key, cell := binding[1], binding[2]
-	if key == "seed" || key == "stdout" {
+	if key == "seed" || key == "stdin" || key == "stdout" || key == "stderr" {
 		return d.caseMetadata(row, fn, key, cell)
 	}
 	i, known := columns[key]
@@ -72,7 +72,16 @@ func (d *document) caseMetadata(row *example, fn function, key, cell string) err
 		d.next++
 		return nil
 	}
-	if row.stdout != nil {
+	var dest **string
+	switch key {
+	case "stdin":
+		dest = &row.stdin
+	case "stdout":
+		dest = &row.stdout
+	case "stderr":
+		dest = &row.stderr
+	}
+	if *dest != nil {
 		return d.errorf("duplicate case binding %q", key)
 	}
 	literal, _, err := d.caseValue(fn, "string", cell, false)
@@ -83,7 +92,7 @@ func (d *document) caseMetadata(row *example, fn function, key, cell string) err
 	if err != nil {
 		return err
 	}
-	row.stdout = &text
+	*dest = &text
 	return nil
 }
 

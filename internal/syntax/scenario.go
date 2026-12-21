@@ -22,6 +22,12 @@ var (
 	netResponse     = regexp.MustCompile(`^->\s*(` + coreQuoted + `)$`)
 	advanceClock    = regexp.MustCompile(`^advance_clock\(\s*[0-9]+(?:\.[0-9]+)?(?:ms|s|m|h)\s*\)$`)
 	quotedValue     = regexp.MustCompile(`^` + coreQuoted + `$`)
+	fsDirClause     = regexp.MustCompile(`^fs\s+dir\s+(` + textQuoted + `)\s+(?:exists|is\s+absent)$`)
+	procStubClause  = regexp.MustCompile(`^proc\s+(` + textQuoted + `)(?:\s+\[.*\])?\s+->\s+.+$`)
+	procCallClause  = regexp.MustCompile(`^proc\s+(` + textQuoted + `)(?:\s+\[.*\])?\s+was\s+(.+)$`)
+	httpInboundReq  = regexp.MustCompile(`^http\s+request\s+[A-Z]+\s+(` + textQuoted + `)(?:\s+headers\s+\{.*\})?(?:\s+body\s+.+)?$`)
+	httpRespStatus  = regexp.MustCompile(`^http\s+response\s+status\s*==\s*([0-9]{3})$`)
+	httpRespOther   = regexp.MustCompile(`^http\s+response\s+(?:header\s+` + textQuoted + `|body)\s+(?:==|contains)\s+.+$`)
 )
 
 func validScenarioStep(kind, expr string) bool {
@@ -32,24 +38,59 @@ func validScenarioStep(kind, expr string) bool {
 		call, err := ParseExpr(expr)
 		return err == nil && call.Op == "call"
 	}
+	if ok, matched := validHostClause(kind, expr); matched {
+		return ok
+	}
+	if kind == "Given" {
+		return validScenarioSetup(expr)
+	}
+	return validScenarioAssertion(expr)
+}
+
+func validHostClause(kind, expr string) (bool, bool) {
 	if fields := hostStore.FindStringSubmatch(expr); fields != nil {
 		op := "=="
 		if kind == "Given" {
 			op = "="
 		}
 		value, assigned := strings.CutPrefix(fields[3], op)
-		return scenarioBytes(fields[2]) && (fields[3] == "is absent" || (assigned && scenarioBytes(value)))
+		return scenarioBytes(fields[2]) && (fields[3] == "is absent" || (assigned && scenarioBytes(value))), true
 	}
 	if fields := hostHTTP.FindStringSubmatch(expr); fields != nil {
-		return scenarioBytes(fields[2]) && validHTTPDirective(kind, fields[3])
+		return scenarioBytes(fields[2]) && validHTTPDirective(kind, fields[3]), true
 	}
 	if fields := hostNet.FindStringSubmatch(expr); fields != nil {
-		return scenarioBytes(fields[2]) && validNetDirective(kind, fields[3])
+		return scenarioBytes(fields[2]) && validNetDirective(kind, fields[3]), true
 	}
-	if kind == "Given" {
-		return validScenarioSetup(expr)
+	if fsDirClause.MatchString(expr) {
+		return true, true
 	}
-	return validScenarioAssertion(expr)
+	return false, false
+}
+
+func validProcAssertion(expr string) bool {
+	m := procCallClause.FindStringSubmatch(expr)
+	if m == nil {
+		return false
+	}
+	op := strings.TrimSpace(m[2])
+	if op == "called" || op == "not called" || strings.HasPrefix(op, "called with ") {
+		return true
+	}
+	_, _, ok := MatchHTTPCalledCount("was " + op)
+	return ok
+}
+
+func validHTTPResponseAssertion(expr string) bool {
+	if strings.HasPrefix(expr, "http response status") {
+		m := httpRespStatus.FindStringSubmatch(expr)
+		if m == nil {
+			return false
+		}
+		code, err := strconv.Atoi(m[1])
+		return err == nil && code >= 100 && code <= 599
+	}
+	return httpRespOther.MatchString(expr)
 }
 
 func scenarioBytes(text string) bool {
@@ -94,6 +135,9 @@ func validNetDirective(kind, directive string) bool {
 }
 
 func validScenarioSetup(expr string) bool {
+	if procStubClause.MatchString(expr) || httpInboundReq.MatchString(expr) {
+		return true
+	}
 	name, value, ok := strings.Cut(expr, "=")
 	if !ok {
 		return false
@@ -103,6 +147,8 @@ func validScenarioSetup(expr string) bool {
 	case "seed":
 		_, err := ParseSigned(value, 64)
 		return err == nil
+	case "stdin":
+		return scenarioBytes(value)
 	case "clock":
 		text, ok := DecodeString(value)
 		if !ok {
@@ -119,15 +165,21 @@ func validScenarioAssertion(expr string) bool {
 	if _, ok := MatchFailsWith(expr); ok {
 		return true
 	}
+	if strings.HasPrefix(expr, "proc ") {
+		return validProcAssertion(expr)
+	}
+	if strings.HasPrefix(expr, "http response ") {
+		return validHTTPResponseAssertion(expr)
+	}
 	target, remainder, ok := strings.Cut(expr, " ")
-	if !ok || (target != "returns" && target != "stdout") {
+	if !ok || (target != "returns" && target != "stdout" && target != "stderr") {
 		return false
 	}
 	operator, value, ok := strings.Cut(strings.TrimSpace(remainder), " ")
 	if !ok {
 		return false
 	}
-	if operator == "contains" || (target == "stdout" && operator == "==") {
+	if operator == "contains" || ((target == "stdout" || target == "stderr") && operator == "==") {
 		return scenarioBytes(value)
 	}
 	_, err := ParseExpr(value)

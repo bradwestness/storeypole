@@ -219,7 +219,7 @@ func coreTableHeaders(fn *FunctionAST, headers []string, line Line) error {
 	seen := make(map[string]bool)
 	for i, header := range headers {
 		header = UnwrapCode(header)
-		if seen[header] || (!slices.Contains(required, header) && header != "seed" && header != "stdout") {
+		if seen[header] || (!slices.Contains(required, header) && header != "seed" && header != "stdin" && header != "stdout" && header != "stderr") {
 			return line.Errorf("unexpected or duplicate example column %q", header)
 		}
 		seen[header], headers[i] = true, header
@@ -274,7 +274,7 @@ func coreSubsection(model *DocumentAST, fn *FunctionAST, body Section) error {
 	case head == "Sequence" || strings.HasPrefix(head, "Sequence:"):
 		return ReadDiagram(model, body, "sequence", head)
 	case strings.HasPrefix(head, "Case:"):
-		c, err := coreCase(body, strings.TrimSpace(strings.TrimPrefix(head, "Case:")))
+		c, err := coreCase(fn, body, strings.TrimSpace(strings.TrimPrefix(head, "Case:")))
 		if err != nil {
 			return err
 		}
@@ -291,7 +291,7 @@ func coreSubsection(model *DocumentAST, fn *FunctionAST, body Section) error {
 	return nil
 }
 
-func coreCase(body Section, label string) (CaseAST, error) {
+func coreCase(fn *FunctionAST, body Section, label string) (CaseAST, error) {
 	result := CaseAST{Label: label, Bindings: make(map[string]string)}
 	for i := 0; i < len(body.Lines); i++ {
 		line := body.Lines[i]
@@ -299,6 +299,9 @@ func coreCase(body Section, label string) (CaseAST, error) {
 		name, value = UnwrapCode(name), UnwrapCode(value)
 		if _, duplicate := result.Bindings[name]; !ok || name == "" || duplicate {
 			return result, line.Errorf("malformed or duplicate case binding")
+		}
+		if err := validateCaseKey(fn, result.Bindings, name, line); err != nil {
+			return result, err
 		}
 		if value == "" {
 			i++
@@ -310,6 +313,49 @@ func coreCase(body Section, label string) (CaseAST, error) {
 		result.Bindings[name] = value
 	}
 	return result, nil
+}
+
+func validateCaseKey(fn *FunctionAST, existing map[string]string, name string, line Line) error {
+	if name == "returns" {
+		for k := range existing {
+			if strings.HasPrefix(k, "returns.") {
+				return line.Errorf("cannot mix 'returns' and 'returns.<field>' in the same Case")
+			}
+		}
+		return nil
+	}
+	if fieldPath, ok := strings.CutPrefix(name, "returns."); ok {
+		if _, hasReturns := existing["returns"]; hasReturns {
+			return line.Errorf("cannot mix 'returns' and 'returns.<field>' in the same Case")
+		}
+		if !validFieldPath(fieldPath) {
+			return line.Errorf("invalid returns field path %q", name)
+		}
+		return nil
+	}
+	if target, ok := strings.CutPrefix(name, "after "); ok {
+		target = strings.TrimSpace(target)
+		if !validFieldPath(target) {
+			return line.Errorf("invalid post-call target %q", name)
+		}
+		paramName, _, _ := strings.Cut(target, ".")
+		if !slices.ContainsFunc(fn.Parameters, func(p ParameterAST) bool { return p.Name == paramName }) {
+			return line.Errorf("unknown parameter %q in case binding %q", paramName, name)
+		}
+	}
+	return nil
+}
+
+func validFieldPath(path string) bool {
+	if path == "" {
+		return false
+	}
+	for _, seg := range strings.Split(path, ".") {
+		if !coreIdentifier.MatchString(seg) {
+			return false
+		}
+	}
+	return true
 }
 
 func coreScenario(fn *FunctionAST, body Section, label string) error {

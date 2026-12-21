@@ -1,0 +1,40 @@
+{
+  "schema_version": "verifiedmark-report/0.4",
+  "profile": "verifiedmark-wasm/0.4",
+  "tool": {
+    "name": "terrane",
+    "version": "0.9.0"
+  },
+  "passed": true,
+  "stage": "ok",
+  "message": "Checked 1 spec(s): all Core v0.4 checks passed.",
+  "summary": {
+    "specs_checked": 1,
+    "proofs_proved": 4,
+    "examples_checked": 2
+  },
+  "diagnostics": [],
+  "digests": {
+    "native.wasm.v.md": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+  },
+  "evidence": [
+    {
+      "spec": "native.wasm.v.md",
+      "spec_digest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "core": "verifiedmark-core/0.4",
+      "profile": "verifiedmark-wasm/0.4",
+      "effective_policy": {
+        "permissions": {
+          "mode": "only",
+          "capabilities": ["pure", "proc"]
+        },
+        "overflow": "checked",
+        "limits": {}
+      },
+      "checked_inputs": {
+        ".trn/native.trn": "sha256:fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+      },
+      "eligible": true
+    }
+  ]
+}

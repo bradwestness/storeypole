@@ -14,6 +14,7 @@ const (
 	capDB
 	capAsync
 	capNet
+	capProc
 )
 
 var capabilityNames = []struct {
@@ -21,7 +22,7 @@ var capabilityNames = []struct {
 	bit  capabilitySet
 }{
 	{"alloc", capAlloc}, {"async", capAsync}, {"clock", capClock}, {"db", capDB},
-	{"fs", capFS}, {"http", capHTTP}, {"io", capIO}, {"net", capNet}, {"rng", capRandom},
+	{"fs", capFS}, {"http", capHTTP}, {"io", capIO}, {"net", capNet}, {"proc", capProc}, {"rng", capRandom},
 }
 
 func capabilities(names []string) capabilitySet {

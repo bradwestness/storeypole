@@ -17,21 +17,33 @@ func (v executableVerifier) example(e entry, row example) *Diagnostic {
 	if err != nil {
 		return executableFailure(e, "scenario", "example", row.line, seed, nil, nil, nil, err.Error())
 	}
-	scope := v.scope(e, newVirtualHost(seed), nil)
+	host := newVirtualHost(seed)
+	if row.stdin != nil {
+		host.stdin = *row.stdin
+	}
+	scope := v.scope(e, host, nil)
 	call, runErr := scope.run.invoke(e, args)
 	got, want := invocationValue(call).report(), resultValues(expected)
 	outputOK := callsMatch(call.output, expected)
 	stdoutOK := row.stdout == nil || call.stdout == *row.stdout
-	if runErr == nil && outputOK && stdoutOK {
+	stderrOK := row.stderr == nil || call.stderr == *row.stderr
+	if runErr == nil && outputOK && stdoutOK && stderrOK {
 		return nil
 	}
 	message := fmt.Sprintf("example cannot safely produce %v", want)
 	if runErr != nil {
 		message += ": " + runErr.Error()
 	}
-	if row.stdout != nil {
-		want = map[string]any{"returns": want, "stdout": reportString(*row.stdout)}
-		got = map[string]any{"returns": got, "stdout": reportString(call.stdout)}
+	if row.stdout != nil || row.stderr != nil {
+		wantMap := map[string]any{"returns": want}
+		gotMap := map[string]any{"returns": got}
+		if row.stdout != nil {
+			wantMap["stdout"], gotMap["stdout"] = reportString(*row.stdout), reportString(call.stdout)
+		}
+		if row.stderr != nil {
+			wantMap["stderr"], gotMap["stderr"] = reportString(*row.stderr), reportString(call.stderr)
+		}
+		want, got = wantMap, gotMap
 	}
 	return executableFailure(e, "scenario", "example", row.line, seed, call.inputs, want, got, message)
 }

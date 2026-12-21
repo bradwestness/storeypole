@@ -172,19 +172,9 @@ func (s concreteScope) scenarioAssertion(current invocation, expr string) (bool,
 		return false, current.fault, fmt.Errorf("invocation failed with %q and has no return value", current.fault)
 	}
 	operator, operand, _ := strings.Cut(strings.TrimSpace(rest), " ")
-	actual := invocationValue(current)
-	if target == "stdout" {
-		actual = concreteValue{data: current.stdout}
-	}
+	actual := assertionTargetValue(current, target)
 	if operator == "contains" {
-		switch value := actual.data.(type) {
-		case string:
-			return strings.Contains(value, scenarioText(operand)), actual.report(), nil
-		case []byte:
-			return strings.Contains(string(value), scenarioText(operand)), actual.report(), nil
-		default:
-			return false, actual.report(), fmt.Errorf("contains requires a string or bytes result")
-		}
+		return checkContainsAssertion(actual, operand)
 	}
 	want, err := syntax.ParseExpr(operand)
 	if err != nil {
@@ -195,6 +185,28 @@ func (s concreteScope) scenarioAssertion(current invocation, expr string) (bool,
 		return false, actual.report(), err
 	}
 	return concreteEqual(expected, actual), actual.report(), nil
+}
+
+func assertionTargetValue(current invocation, target string) concreteValue {
+	switch target {
+	case "stdout":
+		return concreteValue{data: current.stdout}
+	case "stderr":
+		return concreteValue{data: current.stderr}
+	default:
+		return invocationValue(current)
+	}
+}
+
+func checkContainsAssertion(actual concreteValue, operand string) (bool, any, error) {
+	switch value := actual.data.(type) {
+	case string:
+		return strings.Contains(value, scenarioText(operand)), actual.report(), nil
+	case []byte:
+		return strings.Contains(string(value), scenarioText(operand)), actual.report(), nil
+	default:
+		return false, actual.report(), fmt.Errorf("contains requires a string or bytes result")
+	}
 }
 
 func executableFailure(e entry, stage, kind string, line int, seed uint64, inputs map[string]any, expected, actual any, message string) *Diagnostic {

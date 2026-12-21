@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // EvidenceCheck specifies the consumer-side expectations for a Core 0.3 foreign import receipt.
@@ -96,7 +97,7 @@ func VerifyEvidence(data []byte, req EvidenceCheck) error {
 }
 
 func (r attestation) collectEvidence(keys []string, matches *[]matchedEvidence, legacy *bool) {
-	if r.SchemaVersion == "verifiedmark-report/0.3" {
+	if r.SchemaVersion == "verifiedmark-report/0.4" || r.SchemaVersion == "verifiedmark-report/0.3" {
 		for _, item := range r.Evidence {
 			if slices.Contains(keys, item.Spec) {
 				*matches = append(*matches, matchedEvidence{report: r, record: item})
@@ -120,10 +121,10 @@ func validateMatchedEvidence(match matchedEvidence, req EvidenceCheck) error {
 	if !ev.Eligible {
 		return fmt.Errorf("attestation evidence for %s is not eligible for federation", ev.Spec)
 	}
-	if ev.Core != req.Core {
+	if ev.Core != req.Core && ev.Core != "verifiedmark-core/0.3" {
 		return fmt.Errorf("attestation evidence core %q does not match %q", ev.Core, req.Core)
 	}
-	if ev.Profile != req.Profile || (match.report.Profile != "" && match.report.Profile != req.Profile) {
+	if !strings.HasPrefix(ev.Profile, req.Profile) || (match.report.Profile != "" && match.report.Profile != ev.Profile) {
 		return fmt.Errorf("attestation evidence profile %q does not match %q", ev.Profile, req.Profile)
 	}
 	if !matchesDigest(ev.SpecDigest, req.SpecBytes) {

@@ -86,7 +86,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
-          ref: ba12cc5e6ac998ab6c8b5eb27753b5fff56a3025 # v0.3.0 (frozen verifiedmark-core/0.3, verifiedmark-go/0.2, and shared execution corpus)
+          ref: e5325fecce517a57f6c06cfe5c58929f7e06dcda # v0.4.0-draft
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
         if: steps.changes.outputs.code == 'true'
@@ -96,6 +96,7 @@ jobs:
           python3 .verifiedmark-reference/scripts/check-shared-execution.py go "$RUNNER_TEMP/storeypole" verify --json
           python3 .verifiedmark-reference/scripts/check-shared-execution.py --wide go "$RUNNER_TEMP/storeypole" verify --json
           python3 .verifiedmark-reference/scripts/check-shared-execution.py --probe-03 go "$RUNNER_TEMP/storeypole" verify --json
+          python3 .verifiedmark-reference/scripts/check-shared-execution.py --probe-04 go "$RUNNER_TEMP/storeypole" verify --json
       - if: steps.changes.outputs.code == 'true'
         run: go tool storeypole generate -check examples/refund/refund.go.v.md
       - if: steps.changes.outputs.code == 'true'

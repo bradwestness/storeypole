@@ -17,7 +17,7 @@ import (
 const schemaURL = "https://verifiedmark.westness.cc/schemas/"
 
 func TestCoreASTMatchesPublishedSchema(t *testing.T) {
-	schema := publishedSchema(t, "ast.v0.3.schema.json")
+	schema := publishedSchema(t, "ast.v0.4.schema.json")
 	for _, group := range []string{"valid", "invalid"} {
 		paths, err := filepath.Glob(filepath.Join("testdata", "verifiedmark", "conformance", group, "*.v.md"))
 		if err != nil || len(paths) == 0 {
@@ -38,7 +38,7 @@ func TestCoreASTMatchesPublishedSchema(t *testing.T) {
 
 func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
 	requireZ3(t)
-	schema := publishedSchema(t, "verify-report.v0.3.schema.json")
+	schema := publishedSchema(t, "verify-report.v0.4.schema.json")
 	t.Run("pass", func(t *testing.T) {
 		report := storeypole.Verify(t.Context(), []string{"examples/refund"}, storeypole.VerifyOptions{})
 		if !report.Passed {
@@ -52,7 +52,7 @@ func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
 		if report.Digests["examples/refund/refund.go.v.md"] != wantDigest {
 			t.Fatalf("digests = %+v, want %q", report.Digests, wantDigest)
 		}
-		if len(report.Evidence) == 0 || !report.Evidence[0].Eligible || report.Evidence[0].SpecDigest != wantDigest || report.Evidence[0].Core != "verifiedmark-core/0.3" || report.Evidence[0].Profile != "verifiedmark-go/0.2" {
+		if len(report.Evidence) == 0 || !report.Evidence[0].Eligible || report.Evidence[0].SpecDigest != wantDigest || report.Evidence[0].Core != "verifiedmark-core/0.4" || report.Evidence[0].Profile != "verifiedmark-go/0.3" {
 			t.Fatalf("unexpected evidence: %+v", report.Evidence)
 		}
 		if len(report.Evidence[0].CheckedInputs) == 0 {
@@ -84,7 +84,7 @@ func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
 func publishedSchema(t *testing.T, name string) *jsonschema.Schema {
 	t.Helper()
 	compiler := jsonschema.NewCompiler()
-	for _, file := range []string{"ast.v0.3.schema.json", "verify-report.v0.2.schema.json", "verify-report.v0.3.schema.json"} {
+	for _, file := range []string{"ast.v0.3.schema.json", "ast.v0.4.schema.json", "verify-report.v0.2.schema.json", "verify-report.v0.3.schema.json", "verify-report.v0.4.schema.json"} {
 		addPublishedSchema(t, compiler, file)
 	}
 	schema, err := compiler.Compile(schemaURL + name)
@@ -97,7 +97,7 @@ func publishedSchema(t *testing.T, name string) *jsonschema.Schema {
 func addPublishedSchema(t *testing.T, compiler *jsonschema.Compiler, name string) {
 	t.Helper()
 	path := filepath.Join("testdata", "verifiedmark", "schemas", name)
-	if name == "verify-report.v0.2.schema.json" || name == "verify-report.v0.3.schema.json" {
+	if name == "verify-report.v0.2.schema.json" || name == "verify-report.v0.3.schema.json" || name == "verify-report.v0.4.schema.json" {
 		path = filepath.Join("internal", "attestation", name)
 	}
 	in, err := os.Open(path)
