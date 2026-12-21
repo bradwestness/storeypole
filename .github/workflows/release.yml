@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
-          ref: e5325fecce517a57f6c06cfe5c58929f7e06dcda # v0.4.0-draft
+          ref: e2b7189cfb27c7136fa1af32f372d0a48b2930cd # v0.4.0
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
         run: |
