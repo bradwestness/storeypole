@@ -61,12 +61,6 @@ func validScenarioStep(kind, expr string) bool {
 		}
 		return validScenarioSetup(expr)
 	}
-	if strings.HasPrefix(expr, "proc ") {
-		return validProcAssertion(expr)
-	}
-	if strings.HasPrefix(expr, "http response ") {
-		return validHTTPResponseAssertion(expr)
-	}
 	return validScenarioAssertion(expr)
 }
 
@@ -163,6 +157,12 @@ func validScenarioSetup(expr string) bool {
 func validScenarioAssertion(expr string) bool {
 	if _, ok := MatchFailsWith(expr); ok {
 		return true
+	}
+	if strings.HasPrefix(expr, "proc ") {
+		return validProcAssertion(expr)
+	}
+	if strings.HasPrefix(expr, "http response ") {
+		return validHTTPResponseAssertion(expr)
 	}
 	target, remainder, ok := strings.Cut(expr, " ")
 	if !ok || (target != "returns" && target != "stdout" && target != "stderr") {
