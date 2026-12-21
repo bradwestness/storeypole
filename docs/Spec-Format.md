@@ -1,6 +1,6 @@
-# Spec format (`verifiedmark-go/0.2`)
+# Spec format (`verifiedmark-go/0.3`)
 
-Storeypole (`v0.4.0`) implements frozen `verifiedmark-core/0.3` and the frozen upstream Go profile [`verifiedmark-go/0.2`](https://github.com/bradwestness/verifiedmark/blob/v0.3.0/profiles/go.md) (VerifiedMark `v0.3.0`). See the repository's [Go bindings reference](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) and [`CONFORMANCE.md`](https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md) for verification details.
+Storeypole (`v0.5.0`) implements frozen `verifiedmark-core/0.4` and the frozen upstream Go profile [`verifiedmark-go/0.3`](https://github.com/bradwestness/verifiedmark/blob/v0.4.0/profiles/go.md) (VerifiedMark `v0.4.0`). See the repository's [Go bindings reference](https://github.com/bradwestness/storeypole/blob/main/profiles/go.md) and [`CONFORMANCE.md`](https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md) for verification details.
 
 ## 1. Files and signatures
 
@@ -80,7 +80,7 @@ Directory manifests (`_*.go.v.md`) propagate `## Permissions`, `## Limits`, and 
 
 Storeypole inspects every paired Go file and its reachable callees, rejecting `cgo`, `//go:linkname`, `//go:cgo_*`, `//go:wasmimport`, package `init()` functions, package variable initializers, mutable globals, and any unmodeled call or effect.
 
-| Capability | Modeled Go operations (`verifiedmark-go/0.2`) |
+| Capability | Modeled Go operations (`verifiedmark-go/0.3`) |
 | --- | --- |
 | `alloc` | `errors.New` with literal text, heap allocation or boxing of non-zero-sized custom error structs, `string`/`[]byte` conversions, `strings.NewReader`, `io.ReadAll`, `encoding/hex.EncodeToString`, and allocating `fs`/`db` calls |
 | `clock` | `time.Now().Unix()` against the virtual clock |
@@ -97,6 +97,6 @@ All nine Core §4.2 capabilities (`alloc`, `clock`, `rng`, `io`, `fs`, `db`, `ht
 ## 5. Imports, interfaces, and executable checks
 
 - **Modular Go imports & topology:** `## Imports`, `## Topology`, `## Implements`, and `## Bindings` (including `module::Type`) enforce workspace confinement, acyclic graphs, monotonic permissions/budgets, behavioral subtyping, and modular contract verification at cross-package call sites.
-- **Foreign imports, digests, & executable Wasm ABI:** Foreign imports (`.rs.v.md`, `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.ts.v.md`) require a passing `verifiedmark-report/0.3` attestation with structured `evidence[]` matching the foreign spec digest (`sha256:` or `blake3:`) via `-attestations <file>` (single reports, workspace bundles, or receipt arrays) or a sibling `<spec>.verified.json` sidecar. `.wasm.v.md`/`.trn.v.md` imports also validate `evidence[].artifact.digest` and `artifact.abi` (`wasm-core-v1` / `wasm-core-i64`) against the sibling `.wasm` binary and support modularly proving and executing import-free scalar WebAssembly 1.0 exports via `//storeypole:wasm`. Passing Go reports emit `verifiedmark-report/0.3` with `digests` (`sha256:<64 hex>`) and per-subject `evidence[]`.
+- **Foreign imports, digests, & executable Wasm ABI:** Foreign imports (`.rs.v.md`, `.cs.v.md`, `.wasm.v.md`, `.trn.v.md`, `.py.v.md`, `.ts.v.md`) require a passing `verifiedmark-report/0.4` attestation with structured `evidence[]` matching the foreign spec digest (`sha256:` or `blake3:`) via `-attestations <file>` (single reports, workspace bundles, or receipt arrays) or a sibling `<spec>.verified.json` sidecar. `.wasm.v.md`/`.trn.v.md` imports also validate `evidence[].artifact.digest` and `artifact.abi` (`wasm-core-v1` / `wasm-core-i64`) against the sibling `.wasm` binary and support modularly proving and executing import-free scalar WebAssembly 1.0 exports via `//storeypole:wasm`. Passing Go reports emit `verifiedmark-report/0.4` with `digests` (`sha256:<64 hex>`) and per-subject `evidence[]`.
 - **Executable verification:** `verify` executes inline example tables, named `#### Case` blocks (including fenced multiline fixtures, spec-local `@file("...")`, `seed`, and `stdout`), closed-world `(State, error)` Mermaid `stateDiagram-v2` state machines, multi-receiver Mermaid sequences (`participant`/`actor <Alias> as <workspace/module>`), `#### Scenario` (including scoped HTTP call counts and `Then fails with` modeled panic assertions), `#### Fuzz` (with 1-run endpoint validation), `#### Simulate` (with immutable `let` bindings and deterministic replay), `## Tests`, and `## Expect Failure` on both `## Behavior` negative specimens and `## Tests` suites (never satisfied by solver timeouts, inconclusive results, or runner budget exhaustion).
 - **Native test generation:** `generate` compiles ordinary tables and cases into `*_storeypole_test.go`; examples asserting `seed` or `stdout` run under `verify`.

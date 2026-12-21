@@ -1,6 +1,6 @@
 # Getting started
 
-Storeypole (`v0.4.0`) runs as a Go 1.26+ module tool so verified Go packages build and ship with zero Storeypole runtime dependencies. Verification uses Z3 on `PATH` (or a solver selected with `-z3`).
+Storeypole (`v0.5.0`) runs as a Go 1.26+ module tool so verified Go packages build and ship with zero Storeypole runtime dependencies. Verification uses Z3 on `PATH` (or a solver selected with `-z3`).
 
 - **Package documentation:** [pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole](https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole)
 - **Release artifacts & notes:** [GitHub Releases](https://github.com/bradwestness/storeypole/releases)
@@ -10,14 +10,14 @@ Storeypole (`v0.4.0`) runs as a Go 1.26+ module tool so verified Go packages bui
 In any Go 1.26+ module, add Storeypole as a development tool in `go.mod`:
 
 ```sh
-go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.4.0
+go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.5.0
 go tool storeypole help
 ```
 
 To install a standalone binary instead:
 
 ```sh
-go install github.com/bradwestness/storeypole/cmd/storeypole@v0.4.0
+go install github.com/bradwestness/storeypole/cmd/storeypole@v0.5.0
 ```
 
 Install Z3 (for example `apt install z3` or `brew install z3`) when running `verify`, or pass `-z3 /path/to/z3`.
@@ -36,7 +36,7 @@ func CanRefund(amount, captured, refunded int64) bool {
 }
 ```
 
-Write the behavioral contract and example table in `refund.go.v.md` (see [[Spec Format|Spec-Format]] for the full frozen `verifiedmark-go/0.2` grammar), then regenerate native Go tests and run verification:
+Write the behavioral contract and example table in `refund.go.v.md` (see [[Spec Format|Spec-Format]] for the full frozen `verifiedmark-go/0.3` grammar), then regenerate native Go tests and run verification:
 
 ```sh
 go generate ./...
@@ -49,7 +49,7 @@ go tool storeypole verify --json ./...
 ## CLI commands
 
 ```sh
-# Emit canonical verifiedmark-ast/0.3 JSON for a spec or manifest
+# Emit canonical verifiedmark-ast/0.4 JSON for a spec or manifest
 go tool storeypole parse --json examples/refund/refund.go.v.md
 
 # Fail CI if generated *_storeypole_test.go output is missing or stale
