@@ -38,30 +38,34 @@ func validScenarioStep(kind, expr string) bool {
 		call, err := ParseExpr(expr)
 		return err == nil && call.Op == "call"
 	}
+	if ok, matched := validHostClause(kind, expr); matched {
+		return ok
+	}
+	if kind == "Given" {
+		return validScenarioSetup(expr)
+	}
+	return validScenarioAssertion(expr)
+}
+
+func validHostClause(kind, expr string) (bool, bool) {
 	if fields := hostStore.FindStringSubmatch(expr); fields != nil {
 		op := "=="
 		if kind == "Given" {
 			op = "="
 		}
 		value, assigned := strings.CutPrefix(fields[3], op)
-		return scenarioBytes(fields[2]) && (fields[3] == "is absent" || (assigned && scenarioBytes(value)))
+		return scenarioBytes(fields[2]) && (fields[3] == "is absent" || (assigned && scenarioBytes(value))), true
 	}
 	if fields := hostHTTP.FindStringSubmatch(expr); fields != nil {
-		return scenarioBytes(fields[2]) && validHTTPDirective(kind, fields[3])
+		return scenarioBytes(fields[2]) && validHTTPDirective(kind, fields[3]), true
 	}
 	if fields := hostNet.FindStringSubmatch(expr); fields != nil {
-		return scenarioBytes(fields[2]) && validNetDirective(kind, fields[3])
+		return scenarioBytes(fields[2]) && validNetDirective(kind, fields[3]), true
 	}
 	if fsDirClause.MatchString(expr) {
-		return true
+		return true, true
 	}
-	if kind == "Given" {
-		if procStubClause.MatchString(expr) || httpInboundReq.MatchString(expr) {
-			return true
-		}
-		return validScenarioSetup(expr)
-	}
-	return validScenarioAssertion(expr)
+	return false, false
 }
 
 func validProcAssertion(expr string) bool {
@@ -131,6 +135,9 @@ func validNetDirective(kind, directive string) bool {
 }
 
 func validScenarioSetup(expr string) bool {
+	if procStubClause.MatchString(expr) || httpInboundReq.MatchString(expr) {
+		return true
+	}
 	name, value, ok := strings.Cut(expr, "=")
 	if !ok {
 		return false
