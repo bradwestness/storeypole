@@ -20,6 +20,8 @@ type executableVerifier struct {
 	sequenceTargets map[sequenceKey]map[string]string
 	active          map[*ssa.Function]entry
 	links           goLinks
+	stubFn          *ssa.Function
+	stubVal         *concreteValue
 }
 
 func executableEntries(entries []entry) map[string]entry {
@@ -33,6 +35,7 @@ func executableEntries(entries []entry) map[string]entry {
 func (v executableVerifier) scope(e entry, host *virtualHost, bindings map[string]concreteValue) concreteScope {
 	run := newConcreteRun(v.ctx, host)
 	run.entries, run.links = v.active, v.links
+	run.stubFn, run.stubVal = v.stubFn, v.stubVal
 	return concreteScope{run: run, records: e.records, entries: v.entries, names: bindings, overflow: e.overflow}
 }
 

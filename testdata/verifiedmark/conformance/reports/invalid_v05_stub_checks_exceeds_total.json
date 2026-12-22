@@ -1,0 +1,14 @@
+{
+  "schema_version": "verifiedmark-report/0.5",
+  "profile": "verifiedmark-core/0.5",
+  "passed": true,
+  "stage": "ok",
+  "summary": {
+    "specs_checked": 1,
+    "stub_checks": {
+      "count": 3,
+      "total": 2
+    }
+  },
+  "diagnostics": []
+}

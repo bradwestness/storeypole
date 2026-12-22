@@ -4,7 +4,7 @@
 
 [Project site](https://storeypole.westness.cc/) · [Wiki](https://github.com/bradwestness/storeypole/wiki)
 
-Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verifiedmark)-style executable Markdown. It pairs a `*.go.v.md` specification with ordinary Go source, generates native tests, and verifies the frozen [`verifiedmark-go/0.3` Go profile](profiles/go.md) (`verifiedmark-core/0.4`) using the Go type checker, SSA, and Z3. Checked packages have zero Storeypole runtime dependencies.
+Storeypole is a Go tool for [VerifiedMark](https://github.com/bradwestness/verifiedmark)-style executable Markdown. It pairs a `*.go.v.md` specification with ordinary Go source, generates native tests, and verifies the [`verifiedmark-go/0.4` Go profile](profiles/go.md) (`verifiedmark-core/0.5`) using the Go type checker, SSA, and Z3. Checked packages have zero Storeypole runtime dependencies.
 
 ## Install
 
@@ -42,9 +42,9 @@ The module path is `github.com/bradwestness/storeypole`, and the library entry p
 
 ## Supported format
 
-Use a `# <module>` title, one `## Behavior` section, and an exported package-level function heading for each table, such as `` ### `CanRefund(amount: i64, captured: i64, refunded: i64) -> bool` ``. Table columns follow the parameter order. Add `returns` for a value return and `error` for a trailing error. The frozen `verifiedmark-go/0.3` profile (`verifiedmark-core/0.4`) supports scalar and record contracts, inherited policies, and executable cases, scenarios, fuzzing, and simulations. String and byte examples can use spec-local files and fenced case values. [Go profile](profiles/go.md)
+Use a `# <module>` title, one `## Behavior` section, and an exported package-level function heading for each table, such as `` ### `CanRefund(amount: i64, captured: i64, refunded: i64) -> bool` ``. Table columns follow the parameter order. Add `returns` for a value return and `error` for a trailing error. The `verifiedmark-go/0.4` profile (`verifiedmark-core/0.5`) supports scalar and record contracts, quantifiers (`forall`, `exists`, `count`, `permutation`), explicit `- Unchecked:` opt-outs, Stage 10 trivial-stub non-vacuity checks, inherited policies, and executable cases, scenarios, fuzzing, and simulations. String and byte examples can use spec-local files and fenced case values. [Go profile](profiles/go.md)
 
-Reports use `verifiedmark-report/0.4` with per-subject federation `evidence[]` and carry `extensions.partial_conformance` while broader Go SSA coverage (loops, slices, maps, generics) and non-Wasm foreign runtime ABI bridges remain open. See [conformance status](CONFORMANCE.md) for the frozen VerifiedMark `v0.4.0` corpus and remaining gaps.
+Reports use `verifiedmark-report/0.5` with per-subject federation `evidence[]`, `summary.stub_checks`, and `summary.unchecked_exports`, and carry `extensions.partial_conformance` while broader Go SSA coverage (loops, slices, maps, generics) and non-Wasm foreign runtime ABI bridges remain open. See [conformance status](CONFORMANCE.md) for the VerifiedMark `v0.5` corpus and remaining gaps.
 
 ## Development checks
 

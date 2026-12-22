@@ -39,23 +39,24 @@ type example struct {
 }
 
 type function struct {
-	description   string
-	parameterDocs map[string]string
-	receiver      string
-	method        string
-	name          string
-	line          int
-	params        []parameter
-	result        string
-	surface       string
-	withError     bool
-	constants     map[string]specConstant
-	overflow      overflowMode
-	contracts     []contract
-	rows          []example
-	workloads     workloads
-	enums         map[string]*enumDefinition
-	records       map[string]*recordDefinition
+	description     string
+	parameterDocs   map[string]string
+	receiver        string
+	method          string
+	name            string
+	line            int
+	uncheckedReason string
+	params          []parameter
+	result          string
+	surface         string
+	withError       bool
+	constants       map[string]specConstant
+	overflow        overflowMode
+	contracts       []contract
+	rows            []example
+	workloads       workloads
+	enums           map[string]*enumDefinition
+	records         map[string]*recordDefinition
 }
 
 type specification struct {
@@ -150,7 +151,64 @@ func (doc *document) checkStructure(spec specification) error {
 	if spec.kind == "interface" && len(spec.sequences) != 0 {
 		return (syntax.Line{Number: spec.sequences[0].line}).Errorf("interface sequences require an implementation")
 	}
-	return checkSpecSingleRunFuzz(spec)
+	if err := checkSpecSingleRunFuzz(spec); err != nil {
+		return err
+	}
+	return checkSpecBehaviorStrength(spec)
+}
+
+func checkSpecBehaviorStrength(spec specification) error {
+	if spec.kind != "behavior" {
+		return nil
+	}
+	hasDiagram := len(spec.machines) > 0 || len(spec.sequences) > 0
+	for _, fn := range spec.functions {
+		if len(fn.workloads.machines) > 0 || len(fn.workloads.sequences) > 0 {
+			hasDiagram = true
+			break
+		}
+	}
+	for _, fn := range spec.functions {
+		if err := checkGoFunctionStrength(fn, hasDiagram); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkGoFunctionStrength(fn function, hasDiagram bool) error {
+	if fn.uncheckedReason != "" {
+		return nil
+	}
+	hasPost := hasPostconditions(fn.contracts)
+	hasConcrete := len(fn.rows) > 0 || !fn.workloads.empty()
+	if !hasPost && !hasConcrete && !hasDiagram {
+		return (syntax.Line{Number: fn.line}).Errorf("Behavior export %q has no postcondition, executable check, or '- Unchecked: `<reason>`' justification", fn.name)
+	}
+	if fn.result == "bool" && !fn.withError && !hasPost && fn.workloads.empty() && !hasDiagram && len(fn.rows) > 0 {
+		return checkGoBalancedBool(fn)
+	}
+	return nil
+}
+
+func checkGoBalancedBool(fn function) error {
+	var seenTrue, seenFalse bool
+	for _, row := range fn.rows {
+		switch row.values[len(fn.params)] {
+		case "true":
+			seenTrue = true
+		case "false":
+			seenFalse = true
+		}
+	}
+	if seenTrue && seenFalse {
+		return nil
+	}
+	missing := "false"
+	if !seenTrue {
+		missing = "true"
+	}
+	return (syntax.Line{Number: fn.line}).Errorf("bool export %q verified by concrete examples only must cover both 'true' and 'false' outcomes (missing %q)", fn.name, missing)
 }
 
 func checkSpecSingleRunFuzz(spec specification) error {
@@ -213,7 +271,7 @@ func (d *document) functionBody(fn *function, kind string) error {
 	d.next++
 	fn.description = d.readProse()
 	fn.parameterDocs = make(map[string]string)
-	clauses, err := d.contracts(*fn)
+	clauses, err := d.contracts(fn, kind)
 	if err != nil {
 		return err
 	}
@@ -344,7 +402,7 @@ func (d *document) functionExamples(fn *function, test bool) error {
 		}
 		d.skipBlank()
 	}
-	if !test && len(fn.rows) == 0 && len(fn.contracts) == 0 && fn.workloads.empty() {
+	if !test && fn.uncheckedReason == "" && len(fn.rows) == 0 && len(fn.contracts) == 0 && fn.workloads.empty() && strings.HasPrefix(d.peek(), "- ") {
 		return d.errorf("expected a contract or an example for %s, got %q", fn.name, d.peek())
 	}
 	return nil

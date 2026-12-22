@@ -79,9 +79,9 @@ func TestVirtualClockAdvancesAndResets(t *testing.T) {
 func TestVirtualRNGIsBoundedAndReplays(t *testing.T) {
 	requireZ3(t)
 	spec := "# rng\n## Permissions\n- Only: `rng`\n## Behavior\n### `Value(n: i64) -> i64`\n" +
-		"- Given `n > 0`\n- Returns `0 <= result < n`\n" +
-		"#### Simulate (4 seeds, seed_start: 155)\n- `0 <= Value(8) < 8`\n"
-	source := "import \"math/rand/v2\"; func Value(n int64) int64 { return rand.Int64N(n) }"
+		"- Given `n > 0`\n- Returns `1 <= result <= n`\n" +
+		"#### Simulate (4 seeds, seed_start: 155)\n- `1 <= Value(8) <= 8`\n"
+	source := "import \"math/rand/v2\"; func Value(n int64) int64 { return 1 + rand.Int64N(n) }"
 	options := storeypole.VerifyOptions{}
 	got := storeypole.Verify(t.Context(), []string{samplePackage(t, spec, source)}, options)
 	if !got.Passed || got.Summary.Simulations != 4 {

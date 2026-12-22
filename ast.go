@@ -61,18 +61,19 @@ type ConstantAST struct {
 
 // FunctionAST is a behavior declaration, its contracts, and its examples.
 type FunctionAST struct {
-	Description   string            `json:"-"`
-	ParameterDocs map[string]string `json:"-"`
-	Name          string            `json:"name"`
-	Parameters    []ParameterAST    `json:"parameters"`
-	Return        string            `json:"return_type"`
-	Line          int               `json:"line"`
-	Contracts     []ContractAST     `json:"contracts"`
-	Examples      *ExampleAST       `json:"examples,omitempty"`
-	Cases         []CaseAST         `json:"cases"`
-	Scenarios     []any             `json:"scenarios"`
-	Fuzz          []any             `json:"fuzz"`
-	Simulate      []any             `json:"simulate"`
+	Description     string            `json:"-"`
+	ParameterDocs   map[string]string `json:"-"`
+	Name            string            `json:"name"`
+	Parameters      []ParameterAST    `json:"parameters"`
+	Return          string            `json:"return_type"`
+	Line            int               `json:"line"`
+	UncheckedReason string            `json:"unchecked_reason,omitempty"`
+	Contracts       []ContractAST     `json:"contracts"`
+	Examples        *ExampleAST       `json:"examples,omitempty"`
+	Cases           []CaseAST         `json:"cases"`
+	Scenarios       []any             `json:"scenarios"`
+	Fuzz            []any             `json:"fuzz"`
+	Simulate        []any             `json:"simulate"`
 }
 
 // ParameterAST keeps a parameter's spec name and type spelling.
@@ -180,7 +181,7 @@ func renderDocument(spec specification) *DocumentAST {
 
 func renderFunction(fn function) FunctionAST {
 	model := FunctionAST{
-		Name: fn.name, Description: fn.description, ParameterDocs: fn.parameterDocs, Line: fn.line, Return: fn.surface, Parameters: []ParameterAST{},
+		Name: fn.name, Description: fn.description, ParameterDocs: fn.parameterDocs, Line: fn.line, Return: fn.surface, UncheckedReason: fn.uncheckedReason, Parameters: []ParameterAST{},
 		Contracts: []ContractAST{}, Cases: []CaseAST{}, Scenarios: []any{}, Fuzz: []any{}, Simulate: []any{},
 	}
 	for _, p := range fn.params {

@@ -3,10 +3,10 @@ package storeypole
 import "runtime/debug"
 
 const (
-	coreVersionID       = "verifiedmark-core/0.4"
-	goProfileID         = "verifiedmark-go/0.3"
-	reportSchemaVersion = "verifiedmark-report/0.4"
-	astSchemaVersion    = "verifiedmark-ast/0.4"
+	coreVersionID       = "verifiedmark-core/0.5"
+	goProfileID         = "verifiedmark-go/0.4"
+	reportSchemaVersion = "verifiedmark-report/0.5"
+	astSchemaVersion    = "verifiedmark-ast/0.5"
 )
 
 var toolVersion = moduleVersion()
@@ -65,14 +65,22 @@ type ToolIdentity struct {
 	Version string `json:"version"`
 }
 
+// CompletenessMetric reports a deterministic completeness ratio (count <= total).
+type CompletenessMetric struct {
+	Count int `json:"count"`
+	Total int `json:"total"`
+}
+
 // Summary counts completed work in the current invocation.
 type Summary struct {
-	Specs         int `json:"specs_checked"`
-	Proofs        int `json:"proofs_proved"`
-	StateMachines int `json:"state_machines_verified,omitempty"`
-	FuzzRuns      int `json:"fuzz_runs,omitempty"`
-	Simulations   int `json:"simulations_run,omitempty"`
-	Examples      int `json:"examples_checked"`
+	Specs            int                 `json:"specs_checked"`
+	Proofs           int                 `json:"proofs_proved"`
+	StateMachines    int                 `json:"state_machines_verified,omitempty"`
+	FuzzRuns         int                 `json:"fuzz_runs,omitempty"`
+	Simulations      int                 `json:"simulations_run,omitempty"`
+	Examples         int                 `json:"examples_checked"`
+	UncheckedExports int                 `json:"unchecked_exports,omitempty"`
+	StubChecks       *CompletenessMetric `json:"stub_checks,omitempty"`
 }
 
 // Diagnostic identifies a failed verification stage and its source location.
@@ -92,7 +100,7 @@ type Witness struct {
 	Kind    string            `json:"kind"`
 	Seed    *uint64           `json:"seed,omitempty"`
 	Aliases map[string]string `json:"aliases,omitempty"`
-	Inputs  map[string]any    `json:"inputs"`
+	Inputs  map[string]any    `json:"inputs,omitempty"`
 	Expect  any               `json:"expected,omitempty"`
 	Actual  any               `json:"actual,omitempty"`
 }

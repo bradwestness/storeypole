@@ -90,6 +90,8 @@ type contractValue struct {
 
 type contractScope struct {
 	quantifiers int
+	boundVars   []string
+	aux         *smtAux
 	old         map[string]term
 	current     map[string]term
 	names       map[string]term
@@ -112,11 +114,15 @@ func (scope contractScope) predicate(text string) (predicateTerm, error) {
 }
 
 func (scope contractScope) lower(expr *syntax.Expr) (contractValue, error) {
-	if expr.Op == "call" && expr.Text == "forall" {
-		return scope.quantify(expr.Args)
-	}
-	if expr.Op == "call" && expr.Text == "old" {
-		return scope.oldValue(expr.Args)
+	if expr.Op == "call" {
+		switch expr.Text {
+		case "forall", "exists", "count":
+			return scope.quantify(expr.Text, expr.Args)
+		case "permutation":
+			return scope.permutation(expr.Args)
+		case "old":
+			return scope.oldValue(expr.Args)
+		}
 	}
 	switch expr.Op {
 	case "name", "literal":

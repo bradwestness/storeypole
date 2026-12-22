@@ -251,8 +251,54 @@ func CheckExpr(line Line, source string, precondition bool) error {
 	if err != nil {
 		return line.Errorf("%v", err)
 	}
+	if err := validatePrimitives(expr); err != nil {
+		return line.Errorf("%v", err)
+	}
 	if precondition && expr.usesName("result") {
 		return line.Errorf("result is out of scope before the function returns")
 	}
 	return nil
+}
+
+func validatePrimitives(expr *Expr) error {
+	if expr == nil {
+		return nil
+	}
+	if expr.Op == "call" {
+		if err := validatePrimitiveCall(expr); err != nil {
+			return err
+		}
+	}
+	for _, arg := range expr.Args {
+		if err := validatePrimitives(arg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePrimitiveCall(expr *Expr) error {
+	switch expr.Text {
+	case "forall", "exists", "count":
+		if len(expr.Args) != 4 {
+			return fmt.Errorf("%s(i, lo, hi, body) requires exactly 4 arguments, got %d", expr.Text, len(expr.Args))
+		}
+		if expr.Args[0].Op != "name" || !coreIdentifier.MatchString(expr.Args[0].Text) || reservedBinder(expr.Args[0].Text) {
+			return fmt.Errorf("%s binder %q must be a valid non-reserved identifier", expr.Text, expr.Args[0].Text)
+		}
+	case "permutation":
+		if len(expr.Args) != 2 {
+			return fmt.Errorf("permutation(a, b) requires exactly 2 arguments, got %d", len(expr.Args))
+		}
+	}
+	return nil
+}
+
+func reservedBinder(name string) bool {
+	switch name {
+	case "true", "false", "nil", "result", "err":
+		return true
+	default:
+		return false
+	}
 }

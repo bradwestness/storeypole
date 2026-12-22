@@ -17,6 +17,18 @@ import (
 type solver struct {
 	path    string
 	program string
+	decls   []string
+}
+
+func (s solver) withDecls(extra []string) solver {
+	if len(extra) == 0 {
+		return s
+	}
+	combined := make([]string, 0, len(s.decls)+len(extra))
+	combined = append(combined, s.decls...)
+	combined = append(combined, extra...)
+	s.decls = combined
+	return s
 }
 
 type symbol struct {
@@ -67,6 +79,9 @@ func (s solver) run(ctx context.Context, script string) (string, error) {
 // query uses a second, isolated query only when a witness is requested after SAT.
 func (s solver) query(ctx context.Context, condition string, variables []symbol, actual []term) (bool, map[string]any, error) {
 	script := s.program
+	for _, decl := range s.decls {
+		script += decl + "\n"
+	}
 	var decodedActual []term
 	if len(actual) != 0 {
 		variables = append([]symbol(nil), variables...)

@@ -42,7 +42,7 @@ func fromCoreAST(parsed *syntax.DocumentAST) *DocumentAST {
 func fromCoreFunction(parsed syntax.FunctionAST) FunctionAST {
 	fn := FunctionAST{
 		Name: parsed.Name, Description: parsed.Description, ParameterDocs: parsed.ParameterDocs,
-		Return: parsed.Return, Line: parsed.Line,
+		Return: parsed.Return, Line: parsed.Line, UncheckedReason: parsed.UncheckedReason,
 		Parameters: make([]ParameterAST, 0, len(parsed.Parameters)),
 		Contracts:  make([]ContractAST, 0, len(parsed.Contracts)),
 		Examples:   (*ExampleAST)(parsed.Examples), Cases: make([]CaseAST, 0, len(parsed.Cases)),

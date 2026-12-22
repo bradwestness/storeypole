@@ -48,7 +48,11 @@ type precondition struct {
 }
 
 func preconditions(e entry, args []term) ([]precondition, error) {
-	scope := contractScope{names: contractNames(e.function, args), overflow: e.overflow}
+	return preconditionsWithAux(e, args, nil)
+}
+
+func preconditionsWithAux(e entry, args []term, aux *smtAux) ([]precondition, error) {
+	scope := contractScope{names: contractNames(e.function, args), overflow: e.overflow, aux: aux}
 	var result []precondition
 	for _, item := range e.contracts {
 		if item.given {
@@ -72,6 +76,8 @@ type proof struct {
 	returns      []returned
 	safe         []obligation
 	solver       solver
+	aux          *smtAux
+	obligations  int
 	proofs       int
 	instructions int
 }
@@ -87,7 +93,7 @@ func newProof(e entry, l lowering, z3 string) (*proof, error) {
 		}
 		recordGivens = append(recordGivens, claims...)
 	}
-	givens, err := preconditions(e, inputs.args)
+	givens, err := preconditionsWithAux(e, inputs.args, &l.smtAux)
 	if err != nil {
 		return nil, err
 	}
@@ -112,9 +118,10 @@ func newProof(e entry, l lowering, z3 string) (*proof, error) {
 		}
 		l.require("true", disjunction(paths...), e.impl.Pos(), "implementation must return on every reachable path")
 	}
+	domainTerms := append(append(inputs.domains, l.environment...), l.smtAux.axioms...)
 	return &proof{
-		aliases: aliases, recordGivens: recordGivens, instructions: l.steps, entry: e, inputs: inputs, domains: conjunction(append(inputs.domains, l.environment...)...), givens: givens, returns: returns, safe: l.safety,
-		solver: solver{path: z3, program: smtProgram(append(flattenInputs(inputs.args), l.external...), l.definitions)},
+		aliases: aliases, recordGivens: recordGivens, instructions: l.steps, entry: e, inputs: inputs, domains: conjunction(domainTerms...), givens: givens, returns: returns, safe: l.safety, aux: &l.smtAux,
+		solver: solver{path: z3, program: smtProgram(append(flattenInputs(inputs.args), l.external...), l.definitions), decls: slices.Clone(l.smtAux.decls)},
 	}, nil
 }
 
@@ -148,7 +155,14 @@ func (p *proof) verify(ctx context.Context) *Diagnostic {
 			return d
 		}
 	}
-	return p.postconditions(ctx, assumptions)
+	if d := p.postconditions(ctx, assumptions); d != nil {
+		return d
+	}
+	if p.proofs != p.obligations {
+		d := p.diagnostic("proof", p.line, fmt.Sprintf("full-count invariant violated: proved %d of %d obligations", p.proofs, p.obligations))
+		return &d
+	}
+	return nil
 }
 
 func (p *proof) postconditions(ctx context.Context, assumptions string) *Diagnostic {
@@ -162,14 +176,16 @@ func (p *proof) postconditions(ctx context.Context, assumptions string) *Diagnos
 			if len(values) != 0 {
 				values[0].enum = p.enums[p.result]
 			}
+			postAux := &smtAux{countID: p.aux.countID, hasPermDecl: p.aux.hasPermDecl}
+			scope.aux = postAux
 			scope.current = currentParameterValues(p.entry, out.memory)
 			claim, err := compileContract(clause, scope, values)
 			if err != nil {
 				d := p.diagnostic("proof", clause.line, err.Error())
 				return &d
 			}
-			query := conjunction(assumptions, out.path, app("not", claim))
-			if d := p.disprove(ctx, query, "postcondition falsified: "+clause.expr, clause.line, token.NoPos, out.values); d != nil {
+			query := conjunction(assumptions, conjunction(postAux.axioms...), out.path, app("not", claim))
+			if d := p.disproveWithDecls(ctx, postAux.decls, query, "postcondition falsified: "+clause.expr, clause.line, token.NoPos, out.values); d != nil {
 				return d
 			}
 		}
@@ -178,7 +194,12 @@ func (p *proof) postconditions(ctx context.Context, assumptions string) *Diagnos
 }
 
 func (p *proof) disprove(ctx context.Context, condition, message string, line int, pos token.Pos, actual []term) *Diagnostic {
-	sat, values, err := p.solver.query(ctx, condition, p.aliases.witness(p.inputs.names), actual)
+	return p.disproveWithDecls(ctx, nil, condition, message, line, pos, actual)
+}
+
+func (p *proof) disproveWithDecls(ctx context.Context, extraDecls []string, condition, message string, line int, pos token.Pos, actual []term) *Diagnostic {
+	p.obligations++
+	sat, values, err := p.solver.withDecls(extraDecls).query(ctx, condition, p.aliases.witness(p.inputs.names), actual)
 	if err != nil {
 		return p.toolError(err)
 	}
