@@ -46,18 +46,19 @@ type ConstantAST struct {
 
 // FunctionAST is a behavior declaration, its contracts, and its examples.
 type FunctionAST struct {
-	Description   string
-	ParameterDocs map[string]string
-	Name          string
-	Parameters    []ParameterAST
-	Return        string
-	Line          int
-	Contracts     []ContractAST
-	Examples      *ExampleAST
-	Cases         []CaseAST
-	Scenarios     []any
-	Fuzz          []any
-	Simulate      []any
+	Description     string
+	ParameterDocs   map[string]string
+	Name            string
+	Parameters      []ParameterAST
+	Return          string
+	Line            int
+	UncheckedReason string
+	Contracts       []ContractAST
+	Examples        *ExampleAST
+	Cases           []CaseAST
+	Scenarios       []any
+	Fuzz            []any
+	Simulate        []any
 }
 
 // ParameterAST keeps a parameter's spec name and type spelling.

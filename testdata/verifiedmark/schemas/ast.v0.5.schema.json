@@ -1,0 +1,361 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://verifiedmark.westness.cc/schemas/ast.v0.5.schema.json",
+  "title": "VerifiedMark Specification AST (v0.5)",
+  "description": "Canonical parsed specification AST JSON schema emitted by VerifiedMark Core v0.5 parsers (CLI 'verifiedmark parse --json' and MCP 'verifiedmark_parse').",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "passed",
+    "diagnostics"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "verifiedmark-ast/0.5"
+    },
+    "passed": { "type": "boolean" },
+    "profile": {
+      "type": "string",
+      "pattern": "^verifiedmark-[a-z0-9-]+/[0-9]+\\.[0-9]+$"
+    },
+    "spec": { "$ref": "#/$defs/specDocument" },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "https://verifiedmark.westness.cc/schemas/verify-report.v0.5.schema.json#/$defs/diagnostic"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "passed": { "const": true } },
+        "required": ["passed"]
+      },
+      "then": { "required": ["spec"] }
+    },
+    {
+      "if": {
+        "properties": { "passed": { "const": false } },
+        "required": ["passed"]
+      },
+      "then": {
+        "properties": { "diagnostics": { "minItems": 1 } }
+      }
+    }
+  ],
+  "$defs": {
+    "overflowMode": {
+      "type": "string",
+      "enum": ["unbounded", "checked", "bv"],
+      "description": "Arithmetic overflow verification mode ('bv' uses each operand's declared bit width)."
+    },
+    "specDocument": {
+      "type": "object",
+      "required": [
+        "name",
+        "document_kind",
+        "permissions",
+        "limits",
+        "constants",
+        "invariants",
+        "implements",
+        "imports",
+        "bindings",
+        "functions",
+        "state_machines",
+        "sequences"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" },
+        "document_kind": {
+          "type": "string",
+          "enum": ["behavior", "interface", "tests", "manifest"]
+        },
+        "permissions": {
+          "type": "object",
+          "required": ["mode", "capabilities"],
+          "additionalProperties": false,
+          "properties": {
+            "mode": { "type": "string", "enum": ["only", "allow", "deny", "unspecified"] },
+            "capabilities": { "type": "array", "items": { "type": "string" } },
+            "denied": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "limits": {
+          "type": "object",
+          "required": ["overflow", "directives"],
+          "additionalProperties": false,
+          "properties": {
+            "overflow": { "$ref": "#/$defs/overflowMode" },
+            "directives": {
+              "type": "object",
+              "additionalProperties": { "type": "string" }
+            }
+          }
+        },
+        "constants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "raw_value", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "raw_value": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "invariants": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type_name", "expression", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "type_name": { "type": "string", "minLength": 1 },
+              "expression": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "implements": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["interface", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "target": { "type": ["string", "null"] },
+              "interface": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "imports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "alias": { "type": ["string", "null"] },
+              "path": { "type": "string", "minLength": 1 },
+              "allow": { "type": "array", "items": { "type": "string" } },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "bindings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["interface", "implementation", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "interface": { "type": "string", "minLength": 1 },
+              "implementation": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "functions": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/specFunction" }
+        },
+        "state_machines": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/specStateMachine" }
+        },
+        "sequences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "mermaid"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string" },
+              "seed": { "type": "integer", "minimum": 0 },
+              "participants": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["alias", "target"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "alias": { "type": "string", "minLength": 1 },
+                    "target": { "type": ["string", "null"] }
+                  }
+                }
+              },
+              "mermaid": { "type": "string" }
+            }
+          }
+        },
+        "topology": { "type": ["string", "null"] },
+        "expect_failure": {
+          "type": ["object", "null"],
+          "required": ["stage"],
+          "additionalProperties": false,
+          "properties": {
+            "stage": { "type": "string", "minLength": 1 },
+            "contains": { "type": ["string", "null"] }
+          }
+        },
+        "profile_sections": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    },
+    "specFunction": {
+      "type": "object",
+      "required": ["name", "parameters", "return_type", "contracts", "cases", "scenarios", "fuzz", "simulate", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "type": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "return_type": { "type": "string", "minLength": 1 },
+        "line": { "type": "integer", "minimum": 1 },
+        "unchecked_reason": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "description": "Explicit '- Unchecked: `<reason>`' opt-out justification for an unconstrained Behavior export (Core v0.5)."
+        },
+        "contracts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["kind", "expression", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "kind": { "type": "string", "enum": ["given", "when_returns", "returns"] },
+              "condition": { "type": ["string", "null"] },
+              "expression": { "type": "string", "minLength": 1 },
+              "line": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "examples": {
+          "type": ["object", "null"],
+          "required": ["headers", "rows"],
+          "additionalProperties": false,
+          "properties": {
+            "headers": { "type": "array", "items": { "type": "string" } },
+            "rows": {
+              "type": "array",
+              "items": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "bindings"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string" },
+              "bindings": { "type": "object", "additionalProperties": { "type": "string" } }
+            }
+          }
+        },
+        "scenarios": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["label", "steps"],
+            "additionalProperties": false,
+            "properties": {
+              "label": { "type": "string" },
+              "steps": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["kind", "expression"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "kind": { "type": "string", "enum": ["given", "when", "then", "fault"] },
+                    "expression": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "fuzz": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["runs", "generators", "properties"],
+            "additionalProperties": false,
+            "properties": {
+              "runs": { "type": "integer", "minimum": 1, "maximum": 10000 },
+              "generators": { "type": "object", "additionalProperties": { "type": "string" } },
+              "properties": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "simulate": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["seeds", "seed_start", "properties"],
+            "additionalProperties": false,
+            "properties": {
+              "seeds": { "type": "integer", "minimum": 1, "maximum": 10000 },
+              "seed_start": { "type": "integer", "minimum": 0 },
+              "given": { "type": "array", "items": { "type": "string" } },
+              "faults": { "type": "array", "items": { "type": "string" } },
+              "bindings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["name", "expression", "line"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "expression": { "type": "string", "minLength": 1 },
+                    "line": { "type": "integer", "minimum": 1 }
+                  }
+                }
+              },
+              "properties": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        }
+      }
+    },
+    "specStateMachine": {
+      "type": "object",
+      "required": ["mermaid"],
+      "additionalProperties": false,
+      "properties": {
+        "target_method": { "type": ["string", "null"] },
+        "terminal_check": { "type": ["string", "null"] },
+        "accepted_variant": { "type": ["string", "null"] },
+        "rejected_variant": { "type": ["string", "null"] },
+        "mermaid": { "type": "string" }
+      }
+    }
+  }
+}

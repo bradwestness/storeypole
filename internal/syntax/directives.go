@@ -99,7 +99,7 @@ func coreOptions(model *DocumentAST, line Line, kind string, seen map[string]boo
 	if key != "stage" && key != "contains" {
 		return line.Errorf("unrecognized failure directive %q", key)
 	}
-	if key == "stage" && !slices.Contains([]string{"parse", "dependencies", "check", "capabilities", "export", "proof", "budget", "scenario", "simulate", "coverage", "mutation"}, value) {
+	if key == "stage" && !slices.Contains([]string{"parse", "dependencies", "check", "capabilities", "export", "proof", "budget", "scenario", "simulate", "vacuity", "coverage", "mutation"}, value) {
 		return line.Errorf("unknown verification stage %q", value)
 	}
 	if model.ExpectFailure == nil {

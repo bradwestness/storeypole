@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Target VerifiedMark Core `0.5` (`verifiedmark-core/0.5`), Report `0.5` (`verifiedmark-report/0.5`), AST `0.5` (`verifiedmark-ast/0.5`), and Go Profile `0.4` (`verifiedmark-go/0.4`) while preserving backward compatibility for ingesting `v0.2`/`v0.3`/`v0.4` federated attestations.
+- Parse and validate `- Unchecked: \`<reason>\`` directives on `## Behavior` exports (rejecting empty, un-backticked, duplicate, and `## Interface`/`## Tests` uses), serialize `unchecked_reason` in AST JSON, and report `summary.unchecked_exports`.
+- Enforce Core `0.5` §6.1 no silent prose (requiring at least one postcondition, executable check/diagram, or `- Unchecked: \`<reason>\`` per `## Behavior` export) and §6.5 balanced `bool` coverage (requiring concrete-only `bool` exports to cover both `true` and `false`) at `parse`.
+- Support Core `0.5` §6.3 `exists(i, lo, hi, body)`, `count(i, lo, hi, body)`, and `permutation(a, b)` primitives across parse-time arity/binder validation, Z3 SMT lowering, and concrete execution.
+- Enforce the Core `0.5` §12 Full-Count Invariant (obligations generated == proved) and implement Stage 10 `vacuity` trivial-stub non-vacuity checks (`true`/`false` for `bool`, `0` for integers, `""` for `string`/`[]byte`) with `witness.kind == "vacuity"`, `summary.stub_checks`, and `## Expect Failure` `- Stage: \`vacuity\`` support.
+- Embed `verify-report.v0.5.schema.json`, sync `testdata/verifiedmark/` v0.5 schemas and conformance fixtures (`14_*`, `35..40_*`, `valid_v05_vacuity_and_unchecked.json`, `invalid_v05_stub_checks_exceeds_total.json`), and add `check-shared-execution.py --probe-05 go` to CI and release workflows.
+
 ## [0.5.0] - 2026-12-21
 
 ### Added

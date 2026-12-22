@@ -30,8 +30,11 @@ func (s concreteScope) value(expr *syntax.Expr) (concreteValue, error) {
 	case "between":
 		return s.between(expr.Args)
 	case "call":
-		if expr.Text == "forall" {
-			return s.quantify(expr.Args)
+		switch expr.Text {
+		case "forall", "exists", "count":
+			return s.quantify(expr.Text, expr.Args)
+		case "permutation":
+			return s.permutation(expr.Args)
 		}
 		if s.records[expr.Text] != nil {
 			return s.recordLiteral(expr.Text, expr.Args)

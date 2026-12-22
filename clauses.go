@@ -132,31 +132,58 @@ func reservedSpecName(name string) bool {
 	}
 }
 
-func (d *document) contracts(fn function) ([]contract, error) {
+func (d *document) contracts(fn *function, kind string) ([]contract, error) {
 	var contracts []contract
 	params := make(map[string]bool)
 	for _, p := range fn.params {
 		params[p.name] = true
 	}
 	for strings.HasPrefix(d.peek(), "- ") {
-		line := d.peek()
-		if fields := syntax.MatchClause(line); fields != nil {
-			contracts = append(contracts, contract{line: d.next + 1, given: fields[1] == "Given", expr: fields[2]})
-		} else if fields := syntax.MatchWhen(line); fields != nil {
-			contracts = append(contracts, contract{line: d.next + 1, guard: fields[1], expr: fields[2]})
-		} else if fields := syntax.MatchParamDoc(line); fields != nil {
-			name := fields[1]
-			if !params[name] {
-				return nil, d.errorf("documentation names unknown or duplicate parameter %q", name)
-			}
-			_, description, _ := strings.Cut(line, ":")
-			fn.parameterDocs[name] = strings.TrimSpace(description)
-			delete(params, name)
-		} else {
-			return nil, d.errorf("unsupported or malformed behavior clause %q", line)
+		if err := d.contractLine(fn, kind, params, &contracts); err != nil {
+			return nil, err
 		}
 		d.next++
 		d.skipBlank()
 	}
 	return contracts, nil
+}
+
+func (d *document) contractLine(fn *function, kind string, params map[string]bool, contracts *[]contract) error {
+	line := d.peek()
+	if reason, matched, err := syntax.ParseUnchecked(line); matched {
+		return d.applyUnchecked(fn, kind, reason, err)
+	}
+	if fields := syntax.MatchClause(line); fields != nil {
+		*contracts = append(*contracts, contract{line: d.next + 1, given: fields[1] == "Given", expr: fields[2]})
+		return nil
+	}
+	if fields := syntax.MatchWhen(line); fields != nil {
+		*contracts = append(*contracts, contract{line: d.next + 1, guard: fields[1], expr: fields[2]})
+		return nil
+	}
+	if fields := syntax.MatchParamDoc(line); fields != nil {
+		name := fields[1]
+		if !params[name] {
+			return d.errorf("documentation names unknown or duplicate parameter %q", name)
+		}
+		_, description, _ := strings.Cut(line, ":")
+		fn.parameterDocs[name] = strings.TrimSpace(description)
+		delete(params, name)
+		return nil
+	}
+	return d.errorf("unsupported or malformed behavior clause %q", line)
+}
+
+func (d *document) applyUnchecked(fn *function, kind, reason string, err error) error {
+	if err != nil {
+		return d.errorf("%v", err)
+	}
+	if kind != "behavior" {
+		return d.errorf("'- Unchecked:' is only valid on ## Behavior exports")
+	}
+	if fn.uncheckedReason != "" {
+		return d.errorf("duplicate '- Unchecked:' directive on %q", fn.name)
+	}
+	fn.uncheckedReason = reason
+	return nil
 }
