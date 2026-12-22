@@ -180,16 +180,28 @@ func checkCoreFunctionStrength(fn FunctionAST, hasDiagram bool, constants map[st
 		return nil
 	}
 	hasPost := hasCorePostcondition(fn.Contracts)
-	hasTable := fn.Examples != nil && len(fn.Examples.Rows) > 0
-	hasConcrete := hasTable || len(fn.Cases) > 0 || len(fn.Scenarios) > 0 || len(fn.Fuzz) > 0 || len(fn.Simulate) > 0
-	if !hasPost && !hasConcrete && !hasDiagram {
+	hasExamples := coreHasExamples(fn)
+	hasWorkloads := coreHasWorkloads(fn)
+	if !hasPost && !hasExamples && !hasWorkloads && !hasDiagram {
 		return (Line{Number: fn.Line}).Errorf("Behavior export %q has no postcondition, executable check, or '- Unchecked: `<reason>`' justification", fn.Name)
 	}
-	ret := strings.ToLower(strings.TrimSpace(fn.Return))
-	if (ret == "bool" || ret == "boolean") && !hasPost && len(fn.Scenarios) == 0 && len(fn.Fuzz) == 0 && len(fn.Simulate) == 0 && !hasDiagram && (hasTable || len(fn.Cases) > 0) {
+	if isCoreBoolReturn(fn.Return) && !hasPost && !hasWorkloads && !hasDiagram && hasExamples {
 		return checkCoreBalancedBool(fn, constants)
 	}
 	return nil
+}
+
+func coreHasExamples(fn FunctionAST) bool {
+	return (fn.Examples != nil && len(fn.Examples.Rows) > 0) || len(fn.Cases) > 0
+}
+
+func coreHasWorkloads(fn FunctionAST) bool {
+	return len(fn.Scenarios) > 0 || len(fn.Fuzz) > 0 || len(fn.Simulate) > 0
+}
+
+func isCoreBoolReturn(ret string) bool {
+	low := strings.ToLower(strings.TrimSpace(ret))
+	return low == "bool" || low == "boolean"
 }
 
 func hasCorePostcondition(contracts []ContractAST) bool {

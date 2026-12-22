@@ -44,23 +44,7 @@ func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
 		if !report.Passed {
 			t.Fatalf("unexpected verification report: %+v", report)
 		}
-		raw, err := os.ReadFile("examples/refund/refund.go.v.md")
-		if err != nil {
-			t.Fatal(err)
-		}
-		wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
-		if report.Digests["examples/refund/refund.go.v.md"] != wantDigest {
-			t.Fatalf("digests = %+v, want %q", report.Digests, wantDigest)
-		}
-		if len(report.Evidence) == 0 || !report.Evidence[0].Eligible || report.Evidence[0].SpecDigest != wantDigest || report.Evidence[0].Core != "verifiedmark-core/0.5" || report.Evidence[0].Profile != "verifiedmark-go/0.4" {
-			t.Fatalf("unexpected evidence: %+v", report.Evidence)
-		}
-		if report.Summary.StubChecks == nil || report.Summary.StubChecks.Total < 1 || report.Summary.StubChecks.Count != report.Summary.StubChecks.Total {
-			t.Fatalf("expected non-empty stub_checks in summary: %+v", report.Summary)
-		}
-		if len(report.Evidence[0].CheckedInputs) == 0 {
-			t.Fatalf("expected non-empty checked_inputs in evidence: %+v", report.Evidence[0])
-		}
+		assertRefundPassTelemetry(t, report)
 		assertSchema(t, schema, report)
 	})
 	t.Run("proof counterexample", func(t *testing.T) {
@@ -82,6 +66,27 @@ func TestVerificationOutputMatchesPublishedSchema(t *testing.T) {
 		}
 		assertSchema(t, schema, report)
 	})
+}
+
+func assertRefundPassTelemetry(t *testing.T, report storeypole.Report) {
+	t.Helper()
+	raw, err := os.ReadFile("examples/refund/refund.go.v.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256(raw))
+	if report.Digests["examples/refund/refund.go.v.md"] != wantDigest {
+		t.Fatalf("digests = %+v, want %q", report.Digests, wantDigest)
+	}
+	if len(report.Evidence) == 0 || !report.Evidence[0].Eligible || report.Evidence[0].SpecDigest != wantDigest || report.Evidence[0].Core != "verifiedmark-core/0.5" || report.Evidence[0].Profile != "verifiedmark-go/0.4" {
+		t.Fatalf("unexpected evidence: %+v", report.Evidence)
+	}
+	if report.Summary.StubChecks == nil || report.Summary.StubChecks.Total < 1 || report.Summary.StubChecks.Count != report.Summary.StubChecks.Total {
+		t.Fatalf("expected non-empty stub_checks in summary: %+v", report.Summary)
+	}
+	if len(report.Evidence[0].CheckedInputs) == 0 {
+		t.Fatalf("expected non-empty checked_inputs in evidence: %+v", report.Evidence[0])
+	}
 }
 
 func publishedSchema(t *testing.T, name string) *jsonschema.Schema {

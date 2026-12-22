@@ -47,10 +47,6 @@ type precondition struct {
 	line int
 }
 
-func preconditions(e entry, args []term) ([]precondition, error) {
-	return preconditionsWithAux(e, args, nil)
-}
-
 func preconditionsWithAux(e entry, args []term, aux *smtAux) ([]precondition, error) {
 	scope := contractScope{names: contractNames(e.function, args), overflow: e.overflow, aux: aux}
 	var result []precondition

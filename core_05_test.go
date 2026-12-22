@@ -10,7 +10,7 @@ import (
 	"github.com/bradwestness/storeypole"
 )
 
-func TestCore05UncheckedDirectiveAndStrengthRules(t *testing.T) {
+func TestCore05UncheckedDirective(t *testing.T) {
 	requireZ3(t)
 	code := "func Keep(x int64) int64 { return x }\nfunc Positive(x int64) bool { return x > 0 }\n"
 
@@ -40,8 +40,12 @@ func TestCore05UncheckedDirectiveAndStrengthRules(t *testing.T) {
 	if report.Summary.StubChecks == nil || report.Summary.StubChecks.Count != 1 || report.Summary.StubChecks.Total != 1 {
 		t.Fatalf("expected stub_checks 1/1, got %+v", report.Summary.StubChecks)
 	}
+}
 
-	// Reject malformed, empty, un-backticked, duplicate, and Interface/Tests - Unchecked directives.
+func TestCore05StrengthAndBalancedBoolRules(t *testing.T) {
+	requireZ3(t)
+	// Reject malformed, empty, un-backticked, duplicate, and Interface/Tests - Unchecked directives,
+	// silent prose, Given-only exports, and unbalanced concrete-only bool examples.
 	invalidSpecs := []struct {
 		name string
 		spec string
