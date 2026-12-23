@@ -6,14 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-22
+
 ### Added
 
-- Target VerifiedMark Core `0.5` (`verifiedmark-core/0.5`), Report `0.5` (`verifiedmark-report/0.5`), AST `0.5` (`verifiedmark-ast/0.5`), and Go Profile `0.4` (`verifiedmark-go/0.4`) while preserving backward compatibility for ingesting `v0.2`/`v0.3`/`v0.4` federated attestations.
+- Target frozen VerifiedMark `v0.5.0` (`ae513244`): `verifiedmark-core/0.5`, `verifiedmark-report/0.5`, `verifiedmark-ast/0.5`, and `verifiedmark-go/0.4` while preserving backward compatibility for ingesting `v0.2`/`v0.3`/`v0.4` federated attestations.
 - Parse and validate `- Unchecked: \`<reason>\`` directives on `## Behavior` exports (rejecting empty, un-backticked, duplicate, and `## Interface`/`## Tests` uses), serialize `unchecked_reason` in AST JSON, and report `summary.unchecked_exports`.
 - Enforce Core `0.5` §6.1 no silent prose (requiring at least one postcondition, executable check/diagram, or `- Unchecked: \`<reason>\`` per `## Behavior` export) and §6.5 balanced `bool` coverage (requiring concrete-only `bool` exports to cover both `true` and `false`) at `parse`.
 - Support Core `0.5` §6.3 `exists(i, lo, hi, body)`, `count(i, lo, hi, body)`, and `permutation(a, b)` primitives across parse-time arity/binder validation, Z3 SMT lowering, and concrete execution.
 - Enforce the Core `0.5` §12 Full-Count Invariant (obligations generated == proved) and implement Stage 10 `vacuity` trivial-stub non-vacuity checks (`true`/`false` for `bool`, `0` for integers, `""` for `string`/`[]byte`) with `witness.kind == "vacuity"`, `summary.stub_checks`, and `## Expect Failure` `- Stage: \`vacuity\`` support.
-- Embed `verify-report.v0.5.schema.json`, sync `testdata/verifiedmark/` v0.5 schemas and conformance fixtures (`14_*`, `35..40_*`, `valid_v05_vacuity_and_unchecked.json`, `invalid_v05_stub_checks_exceeds_total.json`), and add `check-shared-execution.py --probe-05 go` to CI and release workflows.
+- Embed `verify-report.v0.5.schema.json`, sync `testdata/verifiedmark/` v0.5 schemas and conformance fixtures (`14_*`, `35..40_*`, `valid_v05_vacuity_and_unchecked.json`, `invalid_v05_stub_checks_exceeds_total.json`), and pin CI and release workflows to frozen VerifiedMark `v0.5.0` (`ae513244`) with `check-shared-execution.py --probe-05 go`.
 
 ## [0.5.0] - 2026-12-21
 
@@ -101,7 +103,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Support for `checked`, `bv`, and `unbounded` arithmetic, strings and `[]byte`, IEEE-754 floats, named enums, mutable records with aliasing checks, interface refinement, closed-world state machines, Mermaid sequences, virtual host scenarios, fuzzing, and deterministic multi-seed simulation replay.
 - Quick-start `examples/refund` and case-study `examples/outyet` examples, project site, and GitHub Wiki documentation.
 
-[Unreleased]: https://github.com/bradwestness/storeypole/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/bradwestness/storeypole/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/bradwestness/storeypole/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/bradwestness/storeypole/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/bradwestness/storeypole/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/bradwestness/storeypole/compare/v0.2.0...v0.3.0
