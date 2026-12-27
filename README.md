@@ -15,7 +15,7 @@ go get -tool github.com/bradwestness/storeypole/cmd/storeypole@v0.6.0
 go tool storeypole help
 ```
 
-For a standalone command, run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.6.0`. Z3 is required for verification. Install it on `PATH` or pass `-z3` with its executable path.
+For a standalone command, install via Homebrew (`brew install bradwestness/tap/storeypole`, which includes Z3 automatically) or run `go install github.com/bradwestness/storeypole/cmd/storeypole@v0.6.0` (with Z3 on `PATH` or passed via `-z3`).
 
 ## Try the refund example
 
