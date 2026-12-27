@@ -245,10 +245,13 @@ func (Percent) Charge(amount int64) bool { return amount > 0 }
 func (a *Account) Deposit(amount int64) { a.Balance += amount }
 `
 	consumerSpec := "# consumer\n## Imports\n- `interfaces/gateway.go.v.md`\n## Behavior\n" +
-		"### `Pay(amount: i64) -> bool`\n- Given `amount > 0`\n- Returns `result`\n" +
-		"#### Scenario: charge via bound method\n- When `Pay(5)`\n- Then `returns == true`\n"
+		"### `Pay(amount: i64) -> bool`\n- Returns `result == (amount > 0)`\n" +
+		"#### Scenario: charge via bound method\n- When `Pay(5)`\n- Then `returns == true`\n- When `Pay(0)`\n- Then `returns == false`\n"
 	consumerCode := `import "example.com/sample/methods"
 func Pay(amount int64) bool {
+	if amount <= 0 {
+		return false
+	}
 	f := methods.Fixed{Policy: 1}
 	return f.Charge(amount)
 }`

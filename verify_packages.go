@@ -113,7 +113,10 @@ func (w *dependencyWorkspace) verifyProduction(ctx context.Context, options Veri
 	if d := checkProofBudgets(items); d != nil {
 		return d
 	}
-	return w.verifyExecutableItems(ctx, items, active, links, report)
+	if d := w.verifyExecutableItems(ctx, items, active, links, report); d != nil {
+		return d
+	}
+	return w.verifyVacuity(ctx, items, active, links, solver, report)
 }
 
 func (w *dependencyWorkspace) verifyExecutableItems(ctx context.Context, items []*goVerification, active map[*ssa.Function]entry, links goLinks, report *Report) *Diagnostic {

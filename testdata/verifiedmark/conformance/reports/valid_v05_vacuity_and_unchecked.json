@@ -1,0 +1,45 @@
+{
+  "schema_version": "verifiedmark-report/0.5",
+  "profile": "verifiedmark-wasm/0.5",
+  "tool": {
+    "name": "terrane",
+    "version": "0.10.0"
+  },
+  "passed": true,
+  "stage": "ok",
+  "message": "Verified 1 spec(s): 4 proof(s) proved, 3 example row(s) passed, 1/1 stub checks refuted, 1 unchecked export(s).",
+  "summary": {
+    "specs_checked": 1,
+    "proofs_proved": 4,
+    "proofs_cached": 0,
+    "examples_checked": 3,
+    "unchecked_exports": 1,
+    "stub_checks": {
+      "count": 1,
+      "total": 1
+    }
+  },
+  "digests": {
+    "demo/bounded.trn.v.md": "blake3:1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "evidence": [
+    {
+      "spec": "demo/bounded.trn.v.md",
+      "spec_digest": "blake3:1111111111111111111111111111111111111111111111111111111111111111",
+      "core": "verifiedmark-core/0.5",
+      "profile": "verifiedmark-wasm/0.5",
+      "effective_policy": {
+        "permissions": {
+          "mode": "only",
+          "capabilities": ["pure"]
+        },
+        "overflow": "checked"
+      },
+      "checked_inputs": {
+        "demo/.trn/bounded.trn": "blake3:2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "eligible": true
+    }
+  ],
+  "diagnostics": []
+}

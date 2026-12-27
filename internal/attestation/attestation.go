@@ -19,6 +19,7 @@ const (
 	reportV02SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.2.schema.json"
 	reportV03SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.3.schema.json"
 	reportV04SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.4.schema.json"
+	reportV05SchemaID = "https://verifiedmark.westness.cc/schemas/verify-report.v0.5.schema.json"
 )
 
 //go:embed verify-report.v0.2.schema.json
@@ -30,10 +31,14 @@ var reportV03SchemaJSON []byte
 //go:embed verify-report.v0.4.schema.json
 var reportV04SchemaJSON []byte
 
+//go:embed verify-report.v0.5.schema.json
+var reportV05SchemaJSON []byte
+
 type reportSchemas struct {
 	v02 *jsonschema.Schema
 	v03 *jsonschema.Schema
 	v04 *jsonschema.Schema
+	v05 *jsonschema.Schema
 }
 
 var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
@@ -42,6 +47,7 @@ var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
 		reportV02SchemaID: reportV02SchemaJSON,
 		reportV03SchemaID: reportV03SchemaJSON,
 		reportV04SchemaID: reportV04SchemaJSON,
+		reportV05SchemaID: reportV05SchemaJSON,
 	} {
 		document, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 		if err != nil {
@@ -63,7 +69,11 @@ var compiledSchemas = sync.OnceValues(func() (reportSchemas, error) {
 	if err != nil {
 		return reportSchemas{}, err
 	}
-	return reportSchemas{v02: v02, v03: v03, v04: v04}, nil
+	v05, err := compiler.Compile(reportV05SchemaID)
+	if err != nil {
+		return reportSchemas{}, err
+	}
+	return reportSchemas{v02: v02, v03: v03, v04: v04, v05: v05}, nil
 })
 
 type attestation struct {
@@ -80,8 +90,9 @@ type attestation struct {
 }
 
 type attestationSummary struct {
-	Branches *attestationCompleteness `json:"branch_coverage"`
-	Mutants  *attestationCompleteness `json:"mutation_completeness"`
+	StubChecks *attestationCompleteness `json:"stub_checks"`
+	Branches   *attestationCompleteness `json:"branch_coverage"`
+	Mutants    *attestationCompleteness `json:"mutation_completeness"`
 }
 
 type attestationCompleteness struct {
@@ -193,13 +204,17 @@ func parseVerificationReport(data []byte) (attestation, error) {
 	if err != nil {
 		return attestation{}, err
 	}
-	schema := schemas.v03
+	schema := schemas.v05
 	if obj, ok := document.(map[string]any); ok {
 		switch obj["schema_version"] {
 		case "verifiedmark-report/0.2":
 			schema = schemas.v02
+		case "verifiedmark-report/0.3":
+			schema = schemas.v03
 		case "verifiedmark-report/0.4":
 			schema = schemas.v04
+		case "verifiedmark-report/0.5":
+			schema = schemas.v05
 		}
 	}
 	if err := schema.Validate(document); err != nil {
@@ -219,7 +234,7 @@ func (r attestation) validate() error {
 	if err := r.validateDiagnostics(); err != nil {
 		return err
 	}
-	if !validCompleteness(r.Summary.Branches) || !validCompleteness(r.Summary.Mutants) {
+	if !validCompleteness(r.Summary.StubChecks) || !validCompleteness(r.Summary.Branches) || !validCompleteness(r.Summary.Mutants) {
 		return fmt.Errorf("completeness count exceeds total")
 	}
 	for _, child := range r.Reports {

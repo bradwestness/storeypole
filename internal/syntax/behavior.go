@@ -100,7 +100,7 @@ func coreFunctionBody(model *DocumentAST, fn *FunctionAST, lines []Line) error {
 	for split < len(lines) && !strings.HasPrefix(lines[split].Text, "#### ") {
 		split++
 	}
-	if err := coreFunctionClauses(fn, lines[:split]); err != nil {
+	if err := coreFunctionClauses(model.Kind, fn, lines[:split]); err != nil {
 		return err
 	}
 	groups, err := headingGroups(lines[split:], "#### ")
@@ -115,7 +115,7 @@ func coreFunctionBody(model *DocumentAST, fn *FunctionAST, lines []Line) error {
 	return nil
 }
 
-func coreFunctionClauses(fn *FunctionAST, lines []Line) error {
+func coreFunctionClauses(kind string, fn *FunctionAST, lines []Line) error {
 	prose := []string{}
 	capturing := true
 	for i := 0; i < len(lines); i++ {
@@ -130,7 +130,7 @@ func coreFunctionClauses(fn *FunctionAST, lines []Line) error {
 			i = next - 1
 		case strings.HasPrefix(line.Text, "- "):
 			capturing = false
-			if err := coreFunctionBullet(fn, line); err != nil {
+			if err := coreFunctionBullet(kind, fn, line); err != nil {
 				return err
 			}
 		case capturing && line.Fence == "":
@@ -141,7 +141,20 @@ func coreFunctionClauses(fn *FunctionAST, lines []Line) error {
 	return nil
 }
 
-func coreFunctionBullet(fn *FunctionAST, line Line) error {
+func coreFunctionBullet(kind string, fn *FunctionAST, line Line) error {
+	if reason, matched, err := ParseUnchecked(line.Text); matched {
+		if err != nil {
+			return line.Errorf("%v", err)
+		}
+		if kind != "behavior" {
+			return line.Errorf("'- Unchecked:' is only valid on ## Behavior exports")
+		}
+		if fn.UncheckedReason != "" {
+			return line.Errorf("duplicate '- Unchecked:' directive on %q", fn.Name)
+		}
+		fn.UncheckedReason = reason
+		return nil
+	}
 	if parts := paramPattern.FindStringSubmatch(line.Text); parts != nil {
 		name := parts[1]
 		if !slices.ContainsFunc(fn.Parameters, func(param ParameterAST) bool { return param.Name == name }) {

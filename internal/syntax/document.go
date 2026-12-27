@@ -152,7 +152,113 @@ func readCoreSections(model *DocumentAST, sections []Section) error {
 			}
 		}
 	}
-	return checkCoreSingleRunFuzz(model)
+	if err := checkCoreSingleRunFuzz(model); err != nil {
+		return err
+	}
+	return checkCoreBehaviorStrength(model)
+}
+
+func checkCoreBehaviorStrength(model *DocumentAST) error {
+	if model.Kind != "behavior" {
+		return nil
+	}
+	hasDiagram := len(model.StateMachines) > 0 || len(model.Sequences) > 0
+	constants := make(map[string]string, len(model.Constants))
+	for _, c := range model.Constants {
+		constants[c.Name] = c.Raw
+	}
+	for _, fn := range model.Functions {
+		if err := checkCoreFunctionStrength(fn, hasDiagram, constants); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkCoreFunctionStrength(fn FunctionAST, hasDiagram bool, constants map[string]string) error {
+	if fn.UncheckedReason != "" {
+		return nil
+	}
+	hasPost := hasCorePostcondition(fn.Contracts)
+	hasExamples := coreHasExamples(fn)
+	hasWorkloads := coreHasWorkloads(fn)
+	if !hasPost && !hasExamples && !hasWorkloads && !hasDiagram {
+		return (Line{Number: fn.Line}).Errorf("Behavior export %q has no postcondition, executable check, or '- Unchecked: `<reason>`' justification", fn.Name)
+	}
+	if isCoreBoolReturn(fn.Return) && !hasPost && !hasWorkloads && !hasDiagram && hasExamples {
+		return checkCoreBalancedBool(fn, constants)
+	}
+	return nil
+}
+
+func coreHasExamples(fn FunctionAST) bool {
+	return (fn.Examples != nil && len(fn.Examples.Rows) > 0) || len(fn.Cases) > 0
+}
+
+func coreHasWorkloads(fn FunctionAST) bool {
+	return len(fn.Scenarios) > 0 || len(fn.Fuzz) > 0 || len(fn.Simulate) > 0
+}
+
+func isCoreBoolReturn(ret string) bool {
+	low := strings.ToLower(strings.TrimSpace(ret))
+	return low == "bool" || low == "boolean"
+}
+
+func hasCorePostcondition(contracts []ContractAST) bool {
+	for _, c := range contracts {
+		if c.Kind == "returns" || c.Kind == "when_returns" {
+			return true
+		}
+	}
+	return false
+}
+
+func checkCoreBalancedBool(fn FunctionAST, constants map[string]string) error {
+	outcomes := make(map[string]bool)
+	record := func(raw string) {
+		val := strings.ToLower(UnwrapCode(raw))
+		if resolved, ok := constants[strings.TrimSpace(UnwrapCode(raw))]; ok {
+			val = strings.ToLower(strings.TrimSpace(resolved))
+		}
+		if val == "true" || val == "false" {
+			outcomes[val] = true
+		}
+	}
+	collectCoreTableReturns(fn.Examples, record)
+	for _, c := range fn.Cases {
+		if val, ok := c.Bindings["returns"]; ok {
+			record(val)
+		}
+	}
+	if len(outcomes) == 0 || (outcomes["true"] && outcomes["false"]) {
+		return nil
+	}
+	missing := "false"
+	if !outcomes["true"] {
+		missing = "true"
+	}
+	return (Line{Number: fn.Line}).Errorf("bool export %q verified by concrete examples only must cover both 'true' and 'false' outcomes (missing %q)", fn.Name, missing)
+}
+
+func collectCoreTableReturns(examples *ExampleAST, record func(string)) {
+	if examples == nil {
+		return
+	}
+	retCol := -1
+	for i, hdr := range examples.Headers {
+		if strings.EqualFold(UnwrapCode(hdr), "returns") {
+			retCol = i
+			break
+		}
+	}
+	if retCol < 0 {
+		return
+	}
+	for _, row := range examples.Rows {
+		if retCol < len(row) {
+			record(row[retCol])
+		}
+	}
 }
 
 func checkCoreSingleRunFuzz(model *DocumentAST) error {

@@ -35,7 +35,7 @@ jobs:
             exit 1
           fi
       - name: Lint Go
-        uses: golangci/golangci-lint-action@1e7e51e771db61008b38414a730f564565cf7c20 # v9.2.0
+        uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.16.0
       - run: go vet ./...
@@ -44,7 +44,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: bradwestness/verifiedmark
-          ref: e2b7189cfb27c7136fa1af32f372d0a48b2930cd # v0.4.0
+          ref: ae5132446998ae684436a29dc481da227708d18f # v0.5.0
           path: .verifiedmark-reference
       - name: Check the upstream Go execution verdicts
         run: |
@@ -54,6 +54,7 @@ jobs:
           python3 .verifiedmark-reference/scripts/check-shared-execution.py --wide go "$RUNNER_TEMP/storeypole" verify --json
           python3 .verifiedmark-reference/scripts/check-shared-execution.py --probe-03 go "$RUNNER_TEMP/storeypole" verify --json
           python3 .verifiedmark-reference/scripts/check-shared-execution.py --probe-04 go "$RUNNER_TEMP/storeypole" verify --json
+          python3 .verifiedmark-reference/scripts/check-shared-execution.py --probe-05 go "$RUNNER_TEMP/storeypole" verify --json
       - run: go tool storeypole generate -check examples/refund/refund.go.v.md
       - run: go tool storeypole generate -check examples/outyet/observe.go.v.md
       - run: go tool storeypole generate -check internal/specfile/names.go.v.md
@@ -101,3 +102,57 @@ jobs:
           gh release create "$TAG" \
             --title "Storeypole $TAG" \
             --notes-file release-notes.md
+
+      - name: Update Homebrew tap formula
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "Skipping Homebrew tap update for prerelease ${TAG}."
+            exit 0
+          fi
+          if [[ -z "$TAP_TOKEN" ]]; then
+            echo "HOMEBREW_TAP_TOKEN not set; skipping Homebrew tap update."
+            exit 0
+          fi
+
+          TARBALL_URL="https://github.com/bradwestness/storeypole/archive/refs/tags/${TAG}.tar.gz"
+          TARBALL_SHA="$(curl -fsSL "$TARBALL_URL" | sha256sum | awk '{print $1}')"
+
+          TAP_DIR="${RUNNER_TEMP}/homebrew-tap"
+          rm -rf "$TAP_DIR"
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/bradwestness/homebrew-tap.git" "$TAP_DIR"
+          mkdir -p "${TAP_DIR}/Formula"
+
+          cat > "${TAP_DIR}/Formula/storeypole.rb" <<EOF
+          class Storeypole < Formula
+            desc "VerifiedMark executable Markdown specs and Z3 formal proofs for Go"
+            homepage "https://storeypole.westness.cc/"
+            url "${TARBALL_URL}"
+            sha256 "${TARBALL_SHA}"
+            license "MIT"
+
+            depends_on "go" => :build
+            depends_on "z3"
+
+            def install
+              system "go", "build", *std_go_args(ldflags: "-s -w"), "./cmd/storeypole"
+            end
+
+            test do
+              assert_match "usage: storeypole", shell_output("#{bin}/storeypole --help 2>&1")
+            end
+          end
+          EOF
+
+          cd "$TAP_DIR"
+          git config user.name "storeypole-release-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/storeypole.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "storeypole ${VERSION}"
+            git push origin HEAD
+          fi

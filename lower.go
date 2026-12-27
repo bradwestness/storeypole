@@ -43,6 +43,7 @@ type lowering struct {
 	steps         int
 	overflow      overflowMode
 	panics        []modeledPanic
+	smtAux        smtAux
 }
 
 type frame struct {
@@ -274,7 +275,7 @@ func (l *lowering) specCallConditions(spec entry, values []term, path string, po
 			l.require(path, enum.domain(values[i].code), position, "call must receive a declared member of "+enum.name)
 		}
 	}
-	givens, err := preconditions(spec, values)
+	givens, err := preconditionsWithAux(spec, values, &l.smtAux)
 	if err != nil {
 		return err
 	}

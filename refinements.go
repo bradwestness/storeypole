@@ -96,11 +96,13 @@ func (o contractOverlay) verify(ctx context.Context, active map[*ssa.Function]en
 		d := prototype.diagnostic("proof", prototype.line, err.Error())
 		return &d
 	}
-	givens, err := preconditions(o.implementation, p.inputs.args)
+	givens, err := preconditionsWithAux(o.implementation, p.inputs.args, p.aux)
 	if err != nil {
 		d := prototype.diagnostic("proof", prototype.line, err.Error())
 		return &d
 	}
+	p.solver.decls = slices.Clone(p.aux.decls)
+	p.domains = conjunction(p.domains, conjunction(p.aux.axioms...))
 	for _, given := range givens {
 		p.safe = append(p.safe, obligation{path: "true", test: conjunction(given.safe, given.claim),
 			note: "interface preconditions must establish every implementation precondition"})

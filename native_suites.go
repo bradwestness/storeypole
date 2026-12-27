@@ -169,7 +169,10 @@ func (w *dependencyWorkspace) verifyNegativeBehavior(ctx context.Context, option
 		return d
 	}
 	verify := executableVerifier{ctx: ctx, entries: executableEntries(entries), bySpec: bySpec, sequenceTargets: w.sequenceTargets, active: active, links: links}
-	return verify.runSimulations(entries, report)
+	if d := verify.runSimulations(entries, report); d != nil {
+		return d
+	}
+	return w.verifyVacuity(ctx, []*goVerification{&run}, active, links, solver, report)
 }
 
 func (w *dependencyWorkspace) verifyTests(ctx context.Context, options VerifyOptions, parent []*goVerification, links goLinks, report *Report) {
@@ -202,6 +205,14 @@ func recordNegativeOutcome(path string, expectation *failureExpectation, d *Diag
 	report.Summary.FuzzRuns += partial.Summary.FuzzRuns
 	report.Summary.StateMachines += partial.Summary.StateMachines
 	report.Summary.Simulations += partial.Summary.Simulations
+	report.Summary.UncheckedExports += partial.Summary.UncheckedExports
+	if partial.Summary.StubChecks != nil {
+		if report.Summary.StubChecks == nil {
+			report.Summary.StubChecks = &CompletenessMetric{}
+		}
+		report.Summary.StubChecks.Count += partial.Summary.StubChecks.Count
+		report.Summary.StubChecks.Total += partial.Summary.StubChecks.Total
+	}
 	return true
 }
 

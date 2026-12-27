@@ -21,6 +21,8 @@ type concreteRun struct {
 	active      map[*ssa.Function]bool
 	calls       []invocation
 	environment *virtualHost
+	stubFn      *ssa.Function
+	stubVal     *concreteValue
 }
 
 type concreteFrame struct {
@@ -75,6 +77,9 @@ func (r *concreteRun) invoke(e entry, args []concreteValue) (invocation, error) 
 }
 
 func (r *concreteRun) function(fn *ssa.Function, args []concreteValue, overflow overflowMode) ([]concreteValue, error) {
+	if r.stubFn != nil && fn == r.stubFn {
+		return []concreteValue{*r.stubVal}, nil
+	}
 	if r.active[fn] {
 		return nil, fmt.Errorf("recursive execution of %s", fn)
 	}

@@ -19,7 +19,7 @@ func (l *lowering) contractCall(f frame, spec entry, args, values []term, path s
 	if spec.maxInstructions > 0 {
 		l.steps += spec.maxInstructions
 	}
-	guard, err := contractCallGuard(spec, values, path)
+	guard, err := contractCallGuard(spec, values, path, &l.smtAux)
 	if err != nil {
 		return nil, err
 	}
@@ -31,7 +31,7 @@ func (l *lowering) contractCall(f frame, spec entry, args, values []term, path s
 	if err != nil {
 		return nil, err
 	}
-	scope := contractScope{names: contractNames(spec.function, values), current: postMut, overflow: spec.overflow}
+	scope := contractScope{names: contractNames(spec.function, values), current: postMut, overflow: spec.overflow, aux: &l.smtAux}
 	for _, clause := range spec.contracts {
 		if clause.given {
 			continue
@@ -45,8 +45,8 @@ func (l *lowering) contractCall(f frame, spec entry, args, values []term, path s
 	return results, nil
 }
 
-func contractCallGuard(spec entry, values []term, path string) (string, error) {
-	givens, err := preconditions(spec, values)
+func contractCallGuard(spec entry, values []term, path string, aux *smtAux) (string, error) {
+	givens, err := preconditionsWithAux(spec, values, aux)
 	if err != nil {
 		return "", err
 	}
