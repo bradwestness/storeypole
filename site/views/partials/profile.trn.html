@@ -1,0 +1,92 @@
+    <!-- verifiedmark-go/0.4 Profile Highlights -->
+    <section class="workbench" id="profile" aria-labelledby="profile-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span></span> Frozen Profile &middot; VerifiedMark v0.5.0</p>
+          <h2 id="profile-title"><code>verifiedmark-go/0.4</code> Profile Highlights</h2>
+          <p class="section-lead">
+            Storeypole implements the frozen
+            <a href="https://github.com/bradwestness/verifiedmark/blob/v0.5.0/profiles/go.md"><code>verifiedmark-go/0.4</code></a>
+            profile on <code>verifiedmark-core/0.5</code>. Checked Go packages build and ship with zero Storeypole imports while
+            every paired file and reachable callee is statically verified.
+          </p>
+        </div>
+
+        <div class="highlight-grid">
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></svg>
+              <h3>Fixed-Width <code>int32</code> / <code>int64</code> Identity</h3>
+            </div>
+            <p>
+              Binding uses Go type identity: spec <code>i32</code> binds <code>int32</code> and <code>i64</code>/<code>int</code>
+              bind <code>int64</code> on every target (rejecting platform-sized Go <code>int</code>). Defaults to
+              <code>Overflow: checked</code>, with <code>bv</code> two&rsquo;s-complement, <code>unbounded</code>, byte-accurate
+              <code>string</code>/<code>[]byte</code>, and IEEE-754 <code>float64</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+              <h3><code>(T, error)</code> &amp; Typed-Nil Preservation</h3>
+            </div>
+            <p>
+              Models Go&rsquo;s trailing <code>(T, error)</code> interface nilness accurately: boxing any concrete
+              <code>error</code>&mdash;including constant or non-constant typed-nil pointers (<code>(*E)(nil)</code>) and custom
+              pointer/value structs&mdash;yields <code>err != nil</code>. Only untyped <code>nil</code> produces <code>err == nil</code>.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+              <h3>Mutable Pointer Receivers &amp; Aliasing</h3>
+            </div>
+            <p>
+              Binds <code>mut T</code> to non-nil <code>*T</code> arguments and <code>Type::Method(self: mut Type, ...)</code>
+              receivers. Enforces <code>## Invariants</code> and enum domains on entry, exit, and mutation with <code>old(...)</code>
+              postconditions and alias checking across mutable parameters.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg>
+              <h3><code>Instructions</code> Budgets &amp; Manifests</h3>
+            </div>
+            <p>
+              Declare <code>- Instructions: &lt;N&gt;</code> in <code>## Limits</code> to cap conservative symbolic SSA
+              instruction counts at the <code>budget</code> stage. Directory manifests (<code>_*.go.v.md</code>) propagate
+              permissions, limits, and bindings monotonically (<code>&lt;=</code>) across packages and imports.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              <h3>Modeled Go Capability Bindings</h3>
+            </div>
+            <p>
+              Forbids <code>cgo</code>, <code>//go:linkname</code>, <code>init()</code>, and mutable globals. Confines and
+              simulates all nine Core capabilities (<code>alloc</code>, <code>clock</code>, <code>rng</code>,
+              <code>io</code>, <code>fs</code>, <code>db</code>, <code>http</code>, <code>net</code>, and
+              <code>async</code>) against a deterministic virtual host, plus pure-Go executable <code>.wasm</code>
+              imports (<code>//storeypole:wasm</code>).
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <svg class="icon card-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/></svg>
+              <h3>Generated <code>*_storeypole_test.go</code> &amp; FSMs</h3>
+            </div>
+            <p>
+              <code>go generate</code> compiles tables and cases into deterministic native Go tests (<code>*_storeypole_test.go</code>).
+              <code>verify</code> runs Z3 proofs, closed-world <code>(State, error)</code> Mermaid FSM checks, fuzzing, multi-seed
+              replay, Stage 10 vacuity checks, and <code>verifiedmark-report/0.5</code> JSON with <code>sha256:</code> digests and federation <code>evidence[]</code>.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>

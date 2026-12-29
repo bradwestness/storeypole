@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  @theme('theme', '#2c241e', '#2c241e')
+  <title>@yield('title', 'Storeypole — Spec-Driven Formal Verification for Go')</title>
+  @yield('head_meta')
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/logo.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+  @yield('head_extra')
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="header">
+    <nav class="nav container" aria-label="Main navigation">
+      <a class="brand" href="./">
+        <img class="brand-icon" src="assets/favicon.svg" width="32" height="32" alt="">
+        <span>Storeypole</span>
+        <span class="brand-tag">GO-0.4</span>
+      </a>
+      <div class="nav-links">
+        <a href="#demo-video">Video</a>
+        <a href="#profile">Profile</a>
+        <a href="#compare">Examples</a>
+        <a href="#quick-start">Quick start</a>
+        <a href="https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole">pkg.go.dev</a>
+        <a href="https://github.com/bradwestness/storeypole/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/storeypole/releases">Releases</a>
+        <a href="https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md">Conformance</a>
+        <a href="https://westness.cc/discord" title="Join #storeypole on the westness.cc Discord">Discord</a>
+        <a href="https://github.com/bradwestness/storeypole" class="source-link">
+          <span>GitHub</span>
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></svg>
+        </a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main">
+    @yield('content')
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div class="footer-project">
+        <a class="brand" href="./">Storeypole</a>
+        <span class="footer-sep" aria-hidden="true">&middot;</span>
+        <span class="byline">v0.6.0 &middot; <a href="https://westness.cc/">by Brad Westness</a> &middot; Built with <a href="https://terrane.westness.cc/docs/Slipform.html">Slipform</a></span>
+      </div>
+      <nav aria-label="Project links">
+        <a href="https://pkg.go.dev/github.com/bradwestness/storeypole/cmd/storeypole">pkg.go.dev</a>
+        <a href="https://github.com/bradwestness/storeypole/releases">Releases</a>
+        <a href="https://github.com/bradwestness/verifiedmark/blob/v0.5.0/profiles/go.md">Go 0.4 Profile</a>
+        <a href="https://github.com/bradwestness/storeypole/wiki">Wiki</a>
+        <a href="https://github.com/bradwestness/storeypole/blob/main/CONFORMANCE.md">Conformance</a>
+        <a href="https://verifiedmark.westness.cc/">VerifiedMark</a>
+        <a href="https://westness.cc/discord" title="Join #storeypole on the westness.cc Discord">Discord (#storeypole)</a>
+        <a href="https://github.com/bradwestness/storeypole">GitHub</a>
+        <a href="https://github.com/bradwestness/storeypole/blob/main/LICENSE">MIT license</a>
+      </nav>
+    </div>
+  </footer>
+
+  <script type="module" src="terrane.boot.mjs" data-wasm="wasm/site.wasm"></script>
+</body>
+</html>
