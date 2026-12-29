@@ -1,0 +1,169 @@
+; Pure-Terrane browser Wasm controller for `storeypole.westness.cc` (`site_client/main`).
+(module site_client/main
+  (use std/core/cursor as cur)
+  (use ext/browser/js as js)
+  (use ext/browser/dom as dom)
+  (use ext/browser/ux as ux)
+  (use ext/browser/device as dev)
+
+  (fn is_tab_active
+    (params (ref tab_id bytes) (ref active_id bytes))
+    (eff)
+    (ret bool)
+    (body
+      (ret (call cur::bytes_eq tab_id active_id))))
+
+  (fn aria_selected_value
+    (params (val active bool))
+    (eff)
+    (ens (ge (len result) 4))
+    (ret bytes)
+    (body
+      (if active (then (ret "true")))
+      (ret "false")))
+
+  (fn is_copy_ok
+    (params (ref status bytes))
+    (eff)
+    (ret bool)
+    (body
+      (ret (call cur::bytes_eq status "ok"))))
+
+  (fn set_copy_feedback
+    (params (val active bool))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let btn (call js::query_el "#copy-install"))
+      (if (le btn 0) (then (ret unit)))
+      (let cl (call js::get btn "classList"))
+      (if (gt cl 0)
+        (then
+          (if active
+            (then (do (call js::drop (call js::call1_str cl "add" "copied"))))
+            (else (do (call js::drop (call js::call1_str cl "remove" "copied")))))
+          (do (call js::drop cl))))
+      (do (call js::drop btn))
+      (ret unit)))
+
+  (fn mount_copy_install
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let btn (call js::query_el "#copy-install"))
+      (let cmd_el (call js::query_el "#install-cmd"))
+      (if (or (le btn 0) (le cmd_el 0))
+        (then
+          (do (call js::drop btn))
+          (do (call js::drop cmd_el))
+          (ret unit)))
+      (do (call js::drop cmd_el))
+      (let on_click (lambda js::JsHandler
+                      (cap)
+                      (params (val _e i64) (val _u i64))
+                      (let el (call js::query_el "#install-cmd"))
+                      (if (gt el 0)
+                        (then
+                          (let txt (call js::get_str el "textContent"))
+                          (do (call js::drop el))
+                          (let on_cp (lambda dom::JsCallback
+                                       (cap)
+                                       (params (ref st_s bytes))
+                                       (if (call is_copy_ok st_s)
+                                         (then
+                                           (do (call set_copy_feedback true))
+                                           (let on_t (lambda dom::TimerHandler
+                                                       (cap)
+                                                       (params)
+                                                       (do (call set_copy_feedback false))
+                                                       (ret unit)))
+                                           (do (call dom::set_timeout 1600 on_t))))
+                                       (ret "")))
+                          (let _r (call dev::clipboard_write txt on_cp))))
+                      (ret 0)))
+      (do (call js::on_event btn "click" on_click))
+      (do (call js::drop btn))
+      (ret unit)))
+
+  (fn apply_tab_selection
+    (params (ref target bytes))
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let tabs (call js::call1_str js::JS_DOC "querySelectorAll" "[data-tab]"))
+      (if (gt tabs 0)
+        (then
+          (let cnt (call js::get_i64 tabs "length"))
+          (let lim (select (gt cnt 32) 32 (select (lt cnt 0) 0 cnt)))
+          (let_mut i 0)
+          (while (inv (and (ge i 0) (le i lim))) (decreases (sub lim i)) (lt i lim)
+            (let t (call js::get_idx tabs i))
+            (if (gt t 0)
+              (then
+                (let tv (call js::to_str_drop (call js::call1_str t "getAttribute" "data-tab")))
+                (let active (call is_tab_active tv target))
+                (let cl (call js::get t "classList"))
+                (if (gt cl 0)
+                  (then
+                    (if active
+                      (then (do (call js::drop (call js::call1_str cl "add" "is-active"))))
+                      (else (do (call js::drop (call js::call1_str cl "remove" "is-active")))))
+                    (do (call js::drop cl))))
+                (do (call js::drop (call js::call2_str t "setAttribute" "aria-selected" (call aria_selected_value active))))
+                (do (call js::drop t))))
+            (set i (add i 1)))
+          (do (call js::drop tabs))))
+      (let panels (call js::call1_str js::JS_DOC "querySelectorAll" "[data-panel]"))
+      (if (gt panels 0)
+        (then
+          (let pcnt (call js::get_i64 panels "length"))
+          (let plim (select (gt pcnt 32) 32 (select (lt pcnt 0) 0 pcnt)))
+          (let_mut j 0)
+          (while (inv (and (ge j 0) (le j plim))) (decreases (sub plim j)) (lt j plim)
+            (let p (call js::get_idx panels j))
+            (if (gt p 0)
+              (then
+                (let pv (call js::to_str_drop (call js::call1_str p "getAttribute" "data-panel")))
+                (do (call js::set_bool p "hidden" (not (call is_tab_active pv target))))
+                (do (call js::drop p))))
+            (set j (add j 1)))
+          (do (call js::drop panels))))
+      (ret unit)))
+
+  (fn mount_tabs
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (let tabs (call js::call1_str js::JS_DOC "querySelectorAll" "[data-tab]"))
+      (if (le tabs 0) (then (ret unit)))
+      (let cnt (call js::get_i64 tabs "length"))
+      (let lim (select (gt cnt 32) 32 (select (lt cnt 0) 0 cnt)))
+      (let_mut i 0)
+      (while (inv (and (ge i 0) (le i lim))) (decreases (sub lim i)) (lt i lim)
+        (let btn (call js::get_idx tabs i))
+        (if (gt btn 0)
+          (then
+            (let tab_id (call js::to_str_drop (call js::call1_str btn "getAttribute" "data-tab")))
+            (let on_click (lambda js::JsHandler
+                            (cap (tab_id bytes))
+                            (params (val _e i64) (val _u i64))
+                            (do (call apply_tab_selection tab_id))
+                            (ret 0)))
+            (do (call js::on_event btn "click" on_click))
+            (do (call js::drop btn))))
+        (set i (add i 1)))
+      (do (call js::drop tabs))
+      (ret unit)))
+
+  (fn mount
+    (params)
+    (eff alloc dom)
+    (ret unit)
+    (body
+      (do (call ux::mount_theme_toggle "#theme-toggle" "theme" false))
+      (do (call mount_copy_install))
+      (do (call mount_tabs))
+      (ret unit)))
+)

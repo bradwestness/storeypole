@@ -1,0 +1,47 @@
+@extends('layouts/base.trn.html')
+@slot('title')Storeypole — Spec-Driven Formal Verification for Go@endslot
+@slot('head_meta')
+  <meta name="description" content="VerifiedMark (*.go.v.md, verifiedmark-go/0.4) specifications for Go. Storeypole generates native *_storeypole_test.go suites and verifies contracts, capability confinement, instruction budgets, and state machines with Go SSA and Z3.">
+  <meta name="author" content="Brad Westness">
+  <link rel="canonical" href="https://storeypole.westness.cc/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Storeypole">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:title" content="Storeypole — Spec-Driven Formal Verification for Go">
+  <meta property="og:description" content="Pair VerifiedMark (*.go.v.md, verifiedmark-go/0.4) specs with zero-dependency Go source. Generate native tests and prove contracts with Go SSA and Z3.">
+  <meta property="og:url" content="https://storeypole.westness.cc/">
+  <meta property="og:image" content="https://storeypole.westness.cc/assets/logo.png">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Storeypole — Spec-Driven Formal Verification for Go">
+  <meta name="twitter:description" content="Pair VerifiedMark (*.go.v.md, verifiedmark-go/0.4) specs with zero-dependency Go source. Generate native tests and prove contracts with Go SSA and Z3.">
+  <meta name="twitter:image" content="https://storeypole.westness.cc/assets/logo.png">
+@endslot
+@slot('head_extra')
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "Storeypole",
+    "url": "https://storeypole.westness.cc/",
+    "image": "https://storeypole.westness.cc/assets/logo.png",
+    "codeRepository": "https://github.com/bradwestness/storeypole",
+    "programmingLanguage": "Go",
+    "runtimePlatform": "Go 1.26+",
+    "license": "https://opensource.org/licenses/MIT",
+    "description": "VerifiedMark (*.go.v.md, verifiedmark-go/0.4) specification verifier and native Go test generator using Go type checking, SSA, and Z3.",
+    "author": {
+      "@type": "Person",
+      "name": "Brad Westness",
+      "url": "https://brad.westness.cc/about/"
+    }
+  }
+  </script>
+@endslot
+@slot('content')
+@include('partials/hero.trn.html')
+@include('partials/profile.trn.html')
+@include('partials/compare.trn.html')
+@include('partials/quickstart.trn.html')
+@endslot

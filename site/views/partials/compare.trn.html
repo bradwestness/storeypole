@@ -1,0 +1,220 @@
+    <!-- Side-by-Side Comparison: *.go.v.md vs *.go + *_storeypole_test.go -->
+    <section class="compare-band" id="compare" aria-labelledby="compare-title">
+      <div class="container">
+        <div class="section-head">
+          <p class="eyebrow"><span></span> Specification to Implementation</p>
+          <h2 id="compare-title" class="heading-inline">
+            <span>Human Spec</span>
+            <svg class="icon heading-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            <span>Paired Go &amp; Generated Tests</span>
+          </h2>
+          <p class="section-lead">
+            Review the <code>*.go.v.md</code> specification in pull requests. Implementations stay in ordinary,
+            zero-dependency <code>*.go</code> files, and <code>go generate</code> emits deterministic
+            <code>*_storeypole_test.go</code> suites for standard <code>go test</code>.
+          </p>
+
+          <div class="tab-bar" role="tablist" aria-label="Paired Go specification examples">
+            <button class="tab-btn is-active" type="button" role="tab" id="tab-dispatch" aria-selected="true" aria-controls="panel-dispatch" data-tab="dispatch">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><path d="M6 9v12"/></svg>
+              <span>(State, error) FSM &middot; dispatch</span>
+            </button>
+            <button class="tab-btn" type="button" role="tab" id="tab-stockroom" aria-selected="false" aria-controls="panel-stockroom" data-tab="stockroom">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+              <span>mut Receiver &amp; Invariants &middot; stockroom</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Panel 1: Dispatch (State, error) + Mermaid FSM -->
+        <div class="compare-grid" id="panel-dispatch" role="tabpanel" aria-labelledby="tab-dispatch" data-panel="dispatch">
+          <div class="clipboard compare-spec">
+            <div class="clip" aria-hidden="true"></div>
+            <div class="paper">
+              <div class="paper-head">
+                <p class="filename">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                  <span>examples/dispatch/workflow.go.v.md</span>
+                </p>
+                <span class="badge badge-review">Human Reviewed</span>
+              </div>
+              <pre class="spec-pre"><code><span class="sp-h"># dispatch/workflow</span>
+
+<span class="sp-h">## Behavior</span>
+
+<span class="sp-fn">### `Step(state: State, event: Event) -&gt; (State, error)`</span>
+
+- Returns <span class="sp-code">`(err != nil) implies result == state`</span>
+- When <span class="sp-code">`event is Start and (state is Queued or state is Waiting)`</span>,
+  returns <span class="sp-code">`err == nil and result is Running`</span>
+- When <span class="sp-code">`event is Retry and state is Running`</span>,
+  returns <span class="sp-code">`err == nil and result is Waiting`</span>
+- When <span class="sp-code">`event is Deliver and state is Running`</span>,
+  returns <span class="sp-code">`err == nil and result is Delivered`</span>
+
+| state | event | returns | error |
+| --- | --- | --- | --- |
+| Queued | Start | Running | nil |
+| Running | Retry | Waiting | nil |
+| Queued | Deliver | Queued | non_nil |
+| Delivered | Retry | Delivered | non_nil |
+
+<span class="sp-fn">#### State Machine</span>
+- Terminal check: <span class="sp-code">`Terminal`</span></code></pre>
+            </div>
+          </div>
+
+          <div class="code-stack">
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span>workflow.go</span>
+                </span>
+                <span class="badge badge-proved">Zero-Dep Go &middot; Z3 Proved</span>
+              </div>
+              <pre><code><span class="tok-cm">//go:generate go tool storeypole generate workflow.go.v.md</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">import</span> <span class="tok-str">"errors"</span>
+
+<span class="tok-kw">func</span> <span class="tok-fn">Step</span>(state <span class="tok-ty">State</span>, event <span class="tok-ty">Event</span>) (<span class="tok-ty">State</span>, <span class="tok-ty">error</span>) {
+	<span class="tok-kw">switch</span> event {
+	<span class="tok-kw">case</span> Start:
+		<span class="tok-kw">if</span> state == Queued || state == Waiting {
+			<span class="tok-kw">return</span> Running, <span class="tok-kw">nil</span>
+		}
+	<span class="tok-kw">case</span> Retry:
+		<span class="tok-kw">if</span> state == Running { <span class="tok-kw">return</span> Waiting, <span class="tok-kw">nil</span> }
+	<span class="tok-kw">case</span> Deliver:
+		<span class="tok-kw">if</span> state == Running { <span class="tok-kw">return</span> Delivered, <span class="tok-kw">nil</span> }
+	}
+	<span class="tok-kw">return</span> state, errors.<span class="tok-fn">New</span>(<span class="tok-str">"invalid dispatch transition"</span>)
+}</code></pre>
+            </div>
+
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                  <span>workflow_storeypole_test.go</span>
+                </span>
+                <span class="badge badge-gen">Generated &middot; go test</span>
+              </div>
+              <pre><code><span class="tok-cm">// Code generated by storeypole. DO NOT EDIT.</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">import</span> <span class="tok-str">"testing"</span>
+
+<span class="tok-kw">func</span> <span class="tok-fn">TestStoreypoleStep</span>(t *testing.<span class="tok-ty">T</span>) {
+	<span class="tok-kw">var</span> call <span class="tok-kw">func</span>(<span class="tok-ty">State</span>, <span class="tok-ty">Event</span>) (<span class="tok-ty">State</span>, <span class="tok-ty">error</span>) = Step
+	t.<span class="tok-fn">Run</span>(<span class="tok-str">"line_17"</span>, <span class="tok-kw">func</span>(t *testing.<span class="tok-ty">T</span>) {
+		<span class="tok-kw">if</span> got, err := <span class="tok-fn">call</span>(Queued, Start); got != Running || err != <span class="tok-kw">nil</span> {
+			t.<span class="tok-fn">Errorf</span>(<span class="tok-str">"Step(Queued, Start) = (%v, %v), want (Running, nil)"</span>, got, err)
+		}
+	})
+	t.<span class="tok-fn">Run</span>(<span class="tok-str">"line_22"</span>, <span class="tok-kw">func</span>(t *testing.<span class="tok-ty">T</span>) {
+		<span class="tok-kw">if</span> got, err := <span class="tok-fn">call</span>(Queued, Deliver); got != Queued || err == <span class="tok-kw">nil</span> {
+			t.<span class="tok-fn">Errorf</span>(<span class="tok-str">"Step(Queued, Deliver) = (%v, %v), want (Queued, non_nil)"</span>, got, err)
+		}
+	})
+}</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel 2: Stockroom mut Receiver & Invariants -->
+        <div class="compare-grid" id="panel-stockroom" role="tabpanel" aria-labelledby="tab-stockroom" data-panel="stockroom" hidden>
+          <div class="clipboard compare-spec">
+            <div class="clip" aria-hidden="true"></div>
+            <div class="paper">
+              <div class="paper-head">
+                <p class="filename">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                  <span>examples/stockroom/inventory.go.v.md</span>
+                </p>
+                <span class="badge badge-review">Human Reviewed</span>
+              </div>
+              <pre class="spec-pre"><code><span class="sp-h"># stockroom/inventory</span>
+
+<span class="sp-h">## Permissions</span>
+- Only: <span class="sp-code">`pure`</span>
+
+<span class="sp-h">## Invariants</span>
+- <span class="sp-code">`Inventory`</span>: <span class="sp-code">`0 &lt;= Reserved &lt;= OnHand &lt;= Capacity`</span>
+
+<span class="sp-h">## Behavior</span>
+
+<span class="sp-fn">### `Inventory::Receive(bin: mut Inventory, quantity: i64) -&gt; bool`</span>
+
+- Returns <span class="sp-code">`result == (0 &lt; quantity &lt;= old(bin.Capacity) - old(bin.OnHand))`</span>
+- Returns <span class="sp-code">`bin.Capacity == old(bin.Capacity) and bin.Reserved == old(bin.Reserved)`</span>
+- Returns <span class="sp-code">`bin.OnHand == (if result then old(bin.OnHand) + quantity else old(bin.OnHand))`</span>
+
+| bin | quantity | returns |
+| --- | --- | --- |
+| Inventory { Capacity: 10, OnHand: 7, Reserved: 2 } | 3 | true |
+| Inventory { Capacity: 10, OnHand: 7, Reserved: 2 } | 4 | false |</code></pre>
+            </div>
+          </div>
+
+          <div class="code-stack">
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+                  <span>inventory.go</span>
+                </span>
+                <span class="badge badge-proved">Zero-Dep Go &middot; Invariant Proved</span>
+              </div>
+              <pre><code><span class="tok-cm">//go:generate go tool storeypole generate inventory.go.v.md</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">type</span> <span class="tok-ty">Inventory</span> <span class="tok-kw">struct</span> {
+	Capacity <span class="tok-ty">int64</span> <span class="tok-str">`json:"capacity"`</span>
+	OnHand   <span class="tok-ty">int64</span> <span class="tok-str">`json:"on_hand"`</span>
+	Reserved <span class="tok-ty">int64</span> <span class="tok-str">`json:"reserved"`</span>
+}
+
+<span class="tok-kw">func</span> (bin *<span class="tok-ty">Inventory</span>) <span class="tok-fn">Receive</span>(quantity <span class="tok-ty">int64</span>) <span class="tok-ty">bool</span> {
+	<span class="tok-kw">if</span> quantity &lt;= 0 || quantity &gt; bin.Capacity-bin.OnHand {
+		<span class="tok-kw">return</span> <span class="tok-kw">false</span>
+	}
+	bin.OnHand += quantity
+	<span class="tok-kw">return</span> <span class="tok-kw">true</span>
+}</code></pre>
+            </div>
+
+            <div class="code-card">
+              <div class="code-card-bar">
+                <span class="code-card-title">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                  <span>inventory_storeypole_test.go</span>
+                </span>
+                <span class="badge badge-gen">Generated &middot; go test</span>
+              </div>
+              <pre><code><span class="tok-cm">// Code generated by storeypole. DO NOT EDIT.</span>
+<span class="tok-kw">package</span> main
+
+<span class="tok-kw">import</span> <span class="tok-str">"testing"</span>
+
+<span class="tok-kw">func</span> <span class="tok-fn">TestStoreypoleInventory_Receive</span>(t *testing.<span class="tok-ty">T</span>) {
+	<span class="tok-kw">var</span> call <span class="tok-kw">func</span>(*<span class="tok-ty">Inventory</span>, <span class="tok-ty">int64</span>) <span class="tok-ty">bool</span> = (*<span class="tok-ty">Inventory</span>).Receive
+	t.<span class="tok-fn">Run</span>(<span class="tok-str">"line_23"</span>, <span class="tok-kw">func</span>(t *testing.<span class="tok-ty">T</span>) {
+		<span class="tok-kw">if</span> got := <span class="tok-fn">call</span>(&amp;<span class="tok-ty">Inventory</span>{Capacity: 10, OnHand: 7, Reserved: 2}, 3); got != <span class="tok-kw">true</span> {
+			t.<span class="tok-fn">Errorf</span>(<span class="tok-str">"Inventory::Receive(..., 3) = %v, want true"</span>, got)
+		}
+	})
+}</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <ul class="example-links">
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/refund"><strong>Refund</strong></a> verifies checked <code>int64</code> balances with fuzz endpoints and multi-seed simulation replay.</li>
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/stockroom"><strong>Stockroom</strong></a> proves mutable <code>*Inventory</code> pointer receiver invariants and exact <code>old(...)</code> transitions.</li>
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/dispatch"><strong>Dispatch</strong></a> checks a <code>(State, error)</code> Mermaid FSM across <code>_dispatch.go.v.md</code> instruction limits and Go imports.</li>
+          <li><a href="https://github.com/bradwestness/storeypole/tree/main/examples/checkpoint"><strong>Checkpoint</strong></a> proves <code>[]byte</code> equality and exercises virtual <code>fs</code> capability scenarios.</li>
+        </ul>
+      </div>
+    </section>

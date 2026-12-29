@@ -1,2 +1,5 @@
 /storeypole
 *.test
+.terrane/
+.trn/build/
+site-dist/
